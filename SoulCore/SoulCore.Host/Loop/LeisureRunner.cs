@@ -28,7 +28,6 @@ public sealed class LeisureRunner
     private readonly IToolRegistry _tools;
     private readonly IVictoriaTaskStore _tasks;
     private readonly IVictoriaJournalStore? _journals;
-    private readonly IVictoriaResearchStore? _research;
     private readonly IActivityResidueWriter? _residue;
     private readonly IInferenceLease _lease;
     private readonly ILeisureSession _session;
@@ -54,7 +53,6 @@ public sealed class LeisureRunner
         IBlockedAsideNotice aside,
         IPresenceActivityHub? activity = null,
         IVictoriaJournalStore? journals = null,
-        IVictoriaResearchStore? research = null,
         IInferenceClient? deskInference = null,
         IActivityResidueWriter? residue = null)
     {
@@ -71,7 +69,6 @@ public sealed class LeisureRunner
         _loggerFactory = loggerFactory;
         _activity = activity;
         _journals = journals;
-        _research = research;
         _deskInference = deskInference;
         _residue = residue;
     }
@@ -108,11 +105,10 @@ public sealed class LeisureRunner
         var interest = _session.CurrentInterest;
         if (string.IsNullOrWhiteSpace(interest))
         {
-            interest = LeisurePrompt.DefaultInterest;
-            _session.BeginOrContinue(interest);
+            _logger.LogDebug("R&R quiet — no live research subject");
+            NoteQuiet();
+            return TimeSpan.FromSeconds(45);
         }
-
-        await EnsureResearchSubjectAsync(interest!, abortToken).ConfigureAwait(false);
 
         // PROP-20.6: mind block (floors + resting + interest reason) or do not run as her.
         var related = RelatedMemoriesForInterest(interest!);
@@ -134,11 +130,6 @@ public sealed class LeisureRunner
                 passModel);
         }
 
-        // Mark the pass live so Presence "On her mind" is honest only while R&R is actually running.
-        _session.NotePassCompleted();
-        var phrase = _session.ActivityLine();
-        _activity?.NoteTool(phrase);
-        await PushStatusAsync(phrase, "leisure", abortToken).ConfigureAwait(false);
         await AnnounceUnfinishedWorkOnceAsync(abortToken).ConfigureAwait(false);
 
         if (useSmallLeisure
@@ -269,6 +260,7 @@ public sealed class LeisureRunner
                 .ConfigureAwait(false);
         }
         else if (mayWriteAsHer
+                 && LeisureSession.PassProducedReading(noting.Names, noting.UntrustedChunks.Count)
                  && LooksLikeWorthReading(reply)
                  && !BlockedAside.IsWhySheIsntWorking(reply))
         {
@@ -289,9 +281,18 @@ public sealed class LeisureRunner
             _logger.LogInformation("R&R journal/find suppressed — mind block absent from pass prompt");
         }
 
-        _session.NotePassCompleted();
-        _activity?.NoteTool(_session.ActivityLine());
-        await PushStatusAsync(_session.ActivityLine(), "leisure", abortToken).ConfigureAwait(false);
+        if (LeisureSession.PassProducedReading(noting.Names, noting.UntrustedChunks.Count))
+        {
+            _session.NotePassCompleted();
+            var line = _session.ActivityLine();
+            _activity?.NoteTool(line);
+            await PushStatusAsync(line, "leisure", abortToken).ConfigureAwait(false);
+        }
+        else
+        {
+            NoteQuiet();
+        }
+
         return TimeSpan.FromSeconds(20);
     }
 
@@ -306,24 +307,6 @@ public sealed class LeisureRunner
         {
             "R&R thread: continuing curiosity about " + topic + "."
         };
-    }
-
-    private async Task EnsureResearchSubjectAsync(string interest, CancellationToken cancellationToken)
-    {
-        if (_research is null || string.IsNullOrWhiteSpace(interest))
-            return;
-        try
-        {
-            await _research.OpenOrCreateSubjectAsync(
-                    interest.Trim(),
-                    summary: "Self-started R&R thread",
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "R&R research subject open failed");
-        }
     }
 
     private async Task<bool> ModelPresentLocalAsync(string model, CancellationToken cancellationToken)
@@ -404,7 +387,10 @@ public sealed class LeisureRunner
 
     private void NoteQuiet()
     {
-        _activity?.NoteTool("Between talks · quiet");
+        _session.NoteNotReading();
+        // Quiet is not tool work. NoteTool here kept currentActivity fresh all night
+        // and held the status orb on the busy pulse while she was idle.
+        _activity?.NoteIdle();
     }
 
     private async Task WriteJournalNoteAsync(string summary, CancellationToken cancellationToken)

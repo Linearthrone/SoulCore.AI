@@ -13,6 +13,6 @@
         TransparencyLevelHint="Transparent"
         Foreground="{DynamicResource TextBrush}"
         WindowStartupLocation="Manual">
-  <!-- PROP-22 v3: glass wedges + large orbs, outside the slab's upper-left corner. -->
+  <!-- 270° glass radial: left border of the slab, around the outside, to the top border. -->
   <Canvas x:Name="RadialCanvas" Background="Transparent"/>
 </Window>

@@ -128,7 +128,7 @@ public sealed class GuestShellTool : ITool
 {
     private static readonly JsonElement Parameters = JsonDocument.Parse(
         """
-        {"type":"object","properties":{"command":{"type":"string","description":"Shell command to run as the guest user. Sudo only when AllowGuestSudo is on."},"cwd":{"type":"string","description":"Working directory under /home/victoria. Defaults to the home directory."},"timeout_seconds":{"type":"integer","description":"1-180. Default 60."}},"required":["command"]}
+        {"type":"object","properties":{"command":{"type":"string","description":"Shell command to run as the guest user. Sudo/apt when AllowGuestSudo is on."},"cwd":{"type":"string","description":"Working directory under the guest home (e.g. /home/ksdevice). Defaults to home."},"timeout_seconds":{"type":"integer","description":"1-180. Default 60."}},"required":["command"]}
         """).RootElement.Clone();
 
     private readonly IComputerControlGate _gate;
@@ -148,10 +148,10 @@ public sealed class GuestShellTool : ITool
     public ToolDefinition Definition { get; } = new(
         Name: "guest_shell",
         Description:
-            "Run a command in the Ubuntu guest as user victoria, cwd under /home/victoria. " +
-            "Use for npm, node, git, and builds in the VSCodium project. " +
-            "Sudo/su require AllowGuestSudo (Settings → Tools & Access) and NOPASSWD in the guest. " +
-            "Package install (apt/snap/flatpak) and pipe-to-bash stay refused. " +
+            "Run a command in the Ubuntu guest (KsDevice) under the guest home. " +
+            "Use for npm, node, git, python, flask, builds, mkdir, and tests. " +
+            "With AllowGuestSudo (Settings → Tools & Access) + NOPASSWD in the guest: sudo and apt/snap/flatpak work. " +
+            "Pipe-to-bash (curl|sh) and browser package installs stay refused. " +
             "Requires AllowComputerControl.",
         Parameters: Parameters);
 

@@ -457,6 +457,15 @@ public partial class MainWindow
         return Task.FromResult(false);
     }
 
+    private static void ShowNotice(string message, string caption)
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        // MB_OK | MB_ICONWARNING | MB_TOPMOST
+        const uint flags = 0x00000000 | 0x00000030 | 0x00040000;
+        MessageBoxW(IntPtr.Zero, message, caption, flags);
+    }
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "MessageBoxW")]
     private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }

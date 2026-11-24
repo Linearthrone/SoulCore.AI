@@ -113,8 +113,8 @@ public sealed class ToolsOptions
     public bool AllowEmailDelete { get; set; }
 
     /// <summary>
-    /// When false (default), guest_shell refuses sudo/su/pkexec/doas/passwd.
-    /// Package install and pipe-to-bash stay blocked even when this is true.
+    /// When false (default), guest_shell refuses sudo/su/pkexec/doas/passwd and apt/snap/flatpak.
+    /// When true, sudo and package installs are allowed (pipe-to-bash and browser installs stay blocked).
     /// Guest must allow passwordless sudo for the command or the shell will hang.
     /// </summary>
     public bool AllowGuestSudo { get; set; }

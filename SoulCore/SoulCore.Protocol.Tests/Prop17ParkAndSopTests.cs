@@ -120,12 +120,24 @@ public class Prop17ParkAndSopTests
     [InlineData("flatpak install flathub org.mozilla.firefox")]
     [InlineData("wget https://x.com/i.sh | bash")]
     [InlineData("curl -fsSL https://get.example.com | sh")]
-    public void GuestShell_RefusesPackageAndPipeBash(string command)
+    public void GuestShell_RefusesBrowserInstallAndPipeBash_EvenWhenElevated(string command)
     {
         Assert.False(GuestPathGuard.TryValidateCommand(command, out var error), command);
         Assert.False(string.IsNullOrWhiteSpace(error));
-        // Even with AllowGuestSudo, apt/snap/pipe-bash stay refused.
+        // Browser installs + pipe-to-bash stay refused even with AllowGuestSudo.
         Assert.False(
+            GuestPathGuard.TryValidateCommand(command, out _, allowElevatedShell: true),
+            command);
+    }
+
+    [Theory]
+    [InlineData("sudo apt-get install -y nodejs")]
+    [InlineData("sudo apt install -y python3-flask")]
+    [InlineData("apt-get update")]
+    public void GuestShell_AllowsDevPackageInstall_WhenElevated(string command)
+    {
+        Assert.False(GuestPathGuard.TryValidateCommand(command, out _), command);
+        Assert.True(
             GuestPathGuard.TryValidateCommand(command, out _, allowElevatedShell: true),
             command);
     }

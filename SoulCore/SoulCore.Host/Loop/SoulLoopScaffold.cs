@@ -15,13 +15,12 @@ namespace SoulCore.Host.Loop;
 /// <summary>
 /// Safe want→act scaffold: proposes a want string only. Never triggers browser/MT4/email/file acts.
 /// Unreal verbs are not called from this loop (optional no-op path remains elsewhere if UE down).
-/// Also appends light journal notes on reflection ticks (feeling always; animation/environment by want).
+/// Private journals are hers to write (journal_write and the post-chat journal pass), not this loop.
 /// </summary>
 public sealed class SoulLoopScaffold : ISoulLoop
 {
     private readonly IEmotionState _emotion;
     private readonly IMemoryStore _memory;
-    private readonly IVictoriaJournalStore? _journals;
     private readonly ICompanionOutboundMessenger? _outbound;
     private readonly PresenceWsHub _hub;
     private readonly SoulLoopOptions _options;
@@ -39,7 +38,6 @@ public sealed class SoulLoopScaffold : ISoulLoop
         IOptions<SoulLoopOptions> options,
         DriftWatcher driftWatcher,
         ILogger<SoulLoopScaffold> logger,
-        IVictoriaJournalStore? journals = null,
         ICompanionOutboundMessenger? outbound = null)
     {
         _emotion = emotion ?? throw new ArgumentNullException(nameof(emotion));
@@ -48,7 +46,6 @@ public sealed class SoulLoopScaffold : ISoulLoop
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _driftWatcher = driftWatcher ?? throw new ArgumentNullException(nameof(driftWatcher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _journals = journals;
         _outbound = outbound;
     }
 
@@ -196,20 +193,6 @@ public sealed class SoulLoopScaffold : ISoulLoop
             {
                 _logger.LogDebug(ex, "SoulLoop episodic reflection write failed (loop continues)");
             }
-
-            if (_journals is not null)
-            {
-                try
-                {
-                    await WriteJournalNotesAsync(
-                            category, label, fields, want, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "SoulLoop journal write failed (loop continues)");
-                }
-            }
         }
 
         // Victoria Link: unsolicited chat.done so Kayleigh gets a phone ding without chat.send.
@@ -270,68 +253,6 @@ public sealed class SoulLoopScaffold : ISoulLoop
         {
             _logger.LogDebug(ex, "SoulLoop proactive chat failed (loop continues)");
         }
-    }
-
-    private async Task WriteJournalNotesAsync(
-        string category,
-        string label,
-        EmotionInfluencePrompt.EmotionFields fields,
-        string want,
-        CancellationToken cancellationToken)
-    {
-        var moodJson = string.Format(
-            CultureInfo.InvariantCulture,
-            "{{\"valence\":{0:F3},\"arousal\":{1:F3},\"dominance\":{2:F3},\"focus\":{3:F3},\"label\":\"{4}\"}}",
-            fields.Valence,
-            fields.Arousal,
-            fields.Dominance,
-            fields.Focus,
-            label.Replace("\"", "", StringComparison.Ordinal));
-
-        var feelingBody = string.Format(
-            CultureInfo.InvariantCulture,
-            "In this moment I feel {0} (v={1:F2}, a={2:F2}). {3}",
-            label,
-            fields.Valence,
-            fields.Arousal,
-            want);
-        await _journals!
-            .WriteEntryAsync(
-                "feeling",
-                feelingBody,
-                moodJson: moodJson,
-                tagsJson: "[\"soul-loop\",\"reflection\"]",
-                source: "self",
-                cancellationToken: cancellationToken)
-            .ConfigureAwait(false);
-
-        if (category is SoulLoopWantProposal.CategoryExplore or SoulLoopWantProposal.CategoryNotice)
-        {
-            await _journals
-                .WriteEntryAsync(
-                    "environment",
-                    "I want to notice Home more carefully — rooms, light, paths, and where future modules or a workstation could live.",
-                    moodJson: moodJson,
-                    tagsJson: "[\"soul-loop\",\"home\",\"explore\"]",
-                    source: "self",
-                    cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        if (category is SoulLoopWantProposal.CategoryEngage or SoulLoopWantProposal.CategoryExplore)
-        {
-            await _journals
-                .WriteEntryAsync(
-                    "animation",
-                    "I want my body to match curiosity — upright stance, a walking rhythm when I move, and a face that shows I am present.",
-                    moodJson: moodJson,
-                    tagsJson: "[\"soul-loop\",\"locomotion\",\"expression\"]",
-                    source: "self",
-                    cancellationToken: cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        _logger.LogInformation("SoulLoop journal notes written (feeling + category={Category})", category);
     }
 
     /// <summary>

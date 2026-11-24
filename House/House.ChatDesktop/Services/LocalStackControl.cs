@@ -251,6 +251,9 @@ $r2 = Invoke-WebRequest -Uri 'http://127.0.0.1:11434/api/tags' -UseBasicParsing 
     /// <summary>PROP-16.2 relative path from repo root (Presence spawns detached).</summary>
     public const string RestartStackRelativeScript = "House\\scripts\\restart-stack.ps1";
 
+    /// <summary>Repo-root full stop. Tray "Full Shutdown" spawns this detached.</summary>
+    public const string AllStopRelativeScript = "ALLSTOP.ps1";
+
     /// <summary>Bumps SoulCore.Host csproj Version so /health version moves after Update.</summary>
     public const string BumpVersionsRelativeScript = "House\\scripts\\bump-versions.ps1";
 
@@ -424,6 +427,12 @@ $r2 = Invoke-WebRequest -Uri 'http://127.0.0.1:11434/api/tags' -UseBasicParsing 
     /// </summary>
     public Task<LocalStackActionResult> RestartStackAsync(CancellationToken ct = default) =>
         RunScriptAsync(RestartStackRelativeScript, Array.Empty<string>(), ct, wait: false);
+
+    /// <summary>
+    /// Tray Full Shutdown: spawn ALLSTOP.ps1 detached. ALLSTOP kills Presence, so do not await.
+    /// </summary>
+    public Task<LocalStackActionResult> StopStackAsync(CancellationToken ct = default) =>
+        RunScriptAsync(AllStopRelativeScript, Array.Empty<string>(), ct, wait: false);
 
     /// <summary>Parse <c>git rev-list --left-right --count A...B</c> stdout (<c>left right</c>).</summary>
     public static bool TryParseRevListLeftRight(string? stdout, out int left, out int right)
@@ -667,8 +676,10 @@ $r2 = Invoke-WebRequest -Uri 'http://127.0.0.1:11434/api/tags' -UseBasicParsing 
                 FileName = resolvedExe,
                 WorkingDirectory = workingDirectory,
                 UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
+                // Detached scripts (ALLSTOP, restart-stack) write more than a pipe buffer.
+                // Leave their output attached to nothing so they cannot block on a full pipe.
+                RedirectStandardOutput = wait,
+                RedirectStandardError = wait,
                 CreateNoWindow = true,
             };
             // Start Menu / Velopack launches often miss User PATH (dotnet).

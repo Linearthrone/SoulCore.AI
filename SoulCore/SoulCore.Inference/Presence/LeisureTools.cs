@@ -30,6 +30,7 @@ public static class LeisureTools
         "research_paper_write",
         "memory_recall",
         "memory_search",
+        "journal_write",
         "list_tools",
         "system_info"
     };

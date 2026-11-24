@@ -386,7 +386,9 @@ internal static class WebApplicationExtensions
             IVictoriaResearchStore research,
             CancellationToken cancellationToken) =>
         {
-            var rows = await research.ListSubjectsAsync(cancellationToken).ConfigureAwait(false);
+            var rows = (await research.ListSubjectsAsync(cancellationToken).ConfigureAwait(false))
+                .Where(s => !LeisurePrompt.IsPlaceholderSubject(s.Title, s.Summary, s.PaperCount))
+                .ToList();
             return Results.Json(new
             {
                 count = rows.Count,

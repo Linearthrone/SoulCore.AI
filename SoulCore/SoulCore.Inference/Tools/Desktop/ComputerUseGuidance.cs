@@ -77,7 +77,8 @@ public static class ComputerUseGuidance
         "and run the lesson terminal with guest_shell. Do not click the file tree or command palette for those. " +
         "Paths stay under /home/victoria. " +
         "node and npm, when installed, are on PATH via ~/.local/node/bin. " +
-        "guest_shell runs sudo only when Kayleigh enables Allow guest sudo (and the guest has NOPASSWD). " +
+        "guest_shell runs sudo and apt when Kayleigh enables Allow guest sudo (and the guest has NOPASSWD). " +
+        "Pipe-to-bash and browser package installs stay blocked. " +
         "Use desktop_click only for IDE or page UI those tools cannot reach.\n" +
         "Disk is truth and the tab is a view. guest_read_file wins when it disagrees with a screenshot of the editor. " +
         "Re-read the file before you edit it.\n" +

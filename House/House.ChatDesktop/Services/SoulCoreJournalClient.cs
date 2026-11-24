@@ -31,6 +31,16 @@ public sealed class JournalEntryRow
     {
         get
         {
+            if (string.Equals(BookId, "feeling", StringComparison.OrdinalIgnoreCase))
+            {
+                var reading = FeelingJournalDisplay.Reading(Body).Replace('\n', ' ').Trim();
+                while (reading.Contains("  ", StringComparison.Ordinal))
+                    reading = reading.Replace("  ", " ", StringComparison.Ordinal);
+                if (reading.Length <= 120)
+                    return reading;
+                return reading[..117] + "…";
+            }
+
             var when = string.IsNullOrWhiteSpace(OccurredAt) ? CreatedAt : OccurredAt;
             var preview = Body.Length <= 96 ? Body : Body[..96] + "…";
             var tagHint = TopicTagHint(TagsJson);

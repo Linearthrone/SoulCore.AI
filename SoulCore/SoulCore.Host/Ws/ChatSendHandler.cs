@@ -51,6 +51,7 @@ public sealed class ChatSendHandler
     private readonly ILeisureSession? _leisure;
     private readonly VoiceCallHandler? _voiceCall;
     private readonly InferenceRuntimeSelection? _runtimeSelection;
+    private readonly PrivateJournalKeeper? _journal;
     private readonly ILogger<ChatSendHandler> _logger;
 
     public ChatSendHandler(
@@ -76,7 +77,8 @@ public sealed class ChatSendHandler
         IInferenceLease? lease = null,
         ILeisureSession? leisure = null,
         VoiceCallHandler? voiceCall = null,
-        InferenceRuntimeSelection? runtimeSelection = null)
+        InferenceRuntimeSelection? runtimeSelection = null,
+        PrivateJournalKeeper? journal = null)
     {
         _inference = inference ?? throw new ArgumentNullException(nameof(inference));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
@@ -101,6 +103,7 @@ public sealed class ChatSendHandler
         _leisure = leisure;
         _voiceCall = voiceCall;
         _runtimeSelection = runtimeSelection;
+        _journal = journal;
     }
 
     public async Task HandleAsync(
@@ -319,10 +322,13 @@ public sealed class ChatSendHandler
             _presenceActivity?.NoteChat("assistant");
 
         var activityState = stillOpen ? "working" : pausedForBudget ? "paused" : "idle";
+        var activityPhrase = _presenceActivity?.GetSnapshot().Phrase;
+        if (!PresenceActivityHub.IsDoing(activityPhrase))
+            activityPhrase = "";
         await PushActivityAsync(
                 socket,
                 frame.Id,
-                _presenceActivity?.GetSnapshot().Phrase ?? WorkContinuation.NoAssignmentPhrase,
+                activityPhrase ?? "",
                 activityState,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -331,7 +337,21 @@ public sealed class ChatSendHandler
             .ConfigureAwait(false);
 
         if (!usedStub)
+        {
             await WriteEpisodicAfterChatAsync(modelUserText, reply, toolTrace, cancellationToken).ConfigureAwait(false);
+            if (_journal is not null)
+            {
+                try
+                {
+                    await _journal.ConsiderExchangeAsync(modelUserText, reply, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Private journal pass skipped");
+                }
+            }
+        }
 
         var inCall = _voiceCall?.IsInCall(connectionSessionId) == true;
         await _postEffects.ApplyAsync(

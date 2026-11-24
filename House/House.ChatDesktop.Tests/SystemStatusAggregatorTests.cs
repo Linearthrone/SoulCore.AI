@@ -136,10 +136,20 @@ public sealed class SystemStatusAggregatorTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Empty_activity_is_not_busy(string? activity)
+    [InlineData("Between talks · quiet")]
+    [InlineData("No open assignment")]
+    [InlineData("Nothing right now")]
+    public void Empty_or_idle_activity_is_not_busy(string? activity)
     {
         Assert.False(SystemStatusAggregator.IsBusy(With(activity: activity)));
         Assert.Equal(OrbState.Green, SystemStatusAggregator.Compute(With(activity: activity)));
+    }
+
+    [Fact]
+    public void Idle_phrase_does_not_hide_one_noncritical_down()
+    {
+        var f = With(activity: "Between talks · quiet", unrealEnabled: true, unrealConnected: false);
+        Assert.Equal(OrbState.Yellow, SystemStatusAggregator.Compute(f));
     }
 
     [Fact]

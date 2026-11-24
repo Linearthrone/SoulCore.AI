@@ -196,9 +196,23 @@ public static class SystemStatusAggregator
         };
     }
 
-    /// <summary>True when she is doing something: Host activity, a live call, or a chat turn.</summary>
+    /// <summary>True when she is doing something: real Host activity, a live call, or a chat turn.</summary>
     public static bool IsBusy(StatusFacts f) =>
-        !string.IsNullOrWhiteSpace(f.CurrentActivity) || f.CallActive || f.TypingActive;
+        IsDoing(f.CurrentActivity) || f.CallActive || f.TypingActive;
+
+    /// <summary>
+    /// Quiet and "nothing open" lines are idle. They must not hold the slow pink pulse.
+    /// Matches <c>PresenceActivityHub.IsDoing</c>.
+    /// </summary>
+    public static bool IsDoing(string? activity)
+    {
+        if (string.IsNullOrWhiteSpace(activity))
+            return false;
+        var t = activity.Trim();
+        return !t.Equals("Between talks · quiet", StringComparison.OrdinalIgnoreCase)
+               && !t.Equals("No open assignment", StringComparison.OrdinalIgnoreCase)
+               && !t.Equals("Nothing right now", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static OrbState ComputeOrb(IReadOnlyList<ServiceStatus> services, bool busy)
     {

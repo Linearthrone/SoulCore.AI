@@ -15,7 +15,7 @@ public interface IToolsAccessSettings
     bool AllowEmailSend { get; }
     bool AllowEmailDelete { get; }
 
-    /// <summary>When true, guest_shell may run sudo/su (package install still refused).</summary>
+    /// <summary>When true, guest_shell may run sudo/su and apt/snap/flatpak (pipe-to-bash still refused).</summary>
     bool AllowGuestSudo { get; }
 
     /// <summary>Restore user cursor after Victoria's native click (soft cursor mode).</summary>

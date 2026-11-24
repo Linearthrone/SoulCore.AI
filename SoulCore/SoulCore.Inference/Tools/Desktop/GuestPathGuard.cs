@@ -24,16 +24,24 @@ public static class GuestPathGuard
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// PROP-17.1 / 17.2: refuse package install and pipe-to-bash in every mode
-    /// (apt, snap, flatpak, wget|bash / curl|bash). Compile/test under /home/victoria stays.
+    /// Package managers — blocked unless Allow guest sudo is on (then NOPASSWD apt works).
     /// </summary>
-    private static readonly Regex DeniedPackageOrPipeBash = new(
-        @"\b(?:apt(?:-get)?|aptitude|snap|flatpak)\b.*\b(?:install|download|add)\b" +
-        @"|\b(?:install|download|add)\b.*\b(?:apt(?:-get)?|aptitude|snap|flatpak)\b" +
-        @"|\b(?:wget|curl)\b[^|;]*\|\s*(?:ba)?sh\b" +
+    private static readonly Regex DeniedPackageInstall = new(
+        @"\b(?:apt(?:-get)?|aptitude|snap|flatpak)\b.*\b(?:install|download|add|update|upgrade|remove|purge)\b" +
+        @"|\b(?:install|download|add|update|upgrade|remove|purge)\b.*\b(?:apt(?:-get)?|aptitude|snap|flatpak)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Pipe-to-bash stays refused in every mode (curl|sh / wget|bash).
+    /// </summary>
+    private static readonly Regex DeniedPipeBash = new(
+        @"\b(?:wget|curl)\b[^|;]*\|\s*(?:ba)?sh\b" +
         @"|\b(?:wget|curl)\b[^;\n]*\s\|\s*(?:/bin/)?(?:ba)?sh\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    /// <summary>
+    /// Browser package installs stay refused even with sudo — keep the CUA Firefox stack stable.
+    /// </summary>
     private static readonly Regex DeniedBrowserInstall = new(
         @"\b(?:apt(?:-get)?|snap|flatpak)\b.*\b(?:firefox|chrome|chromium|brave|opera|vivaldi|microsoft-edge|google-chrome)\b" +
         @"|\b(?:firefox|chrome|chromium|brave)\b.*\b(?:install)\b",
@@ -125,8 +133,8 @@ public static class GuestPathGuard
     }
 
     /// <param name="allowElevatedShell">
-    /// When true (Settings → Allow guest sudo), skip the sudo/su/pkexec/doas/passwd refuse.
-    /// Package install and pipe-to-bash stay refused in every mode.
+    /// When true (Settings → Allow guest sudo), allow sudo/su and apt/snap/flatpak
+    /// (guest needs NOPASSWD). Pipe-to-bash and browser package installs stay refused.
     /// </param>
     public static bool TryValidateCommand(
         string? command,
@@ -160,12 +168,28 @@ public static class GuestPathGuard
             return false;
         }
 
-        if (DeniedPackageOrPipeBash.IsMatch(command) || DeniedBrowserInstall.IsMatch(command))
+        if (DeniedPipeBash.IsMatch(command))
         {
             error =
-                "guest_shell refused: package install and pipe-to-bash are blocked in every mode " +
-                "(apt, snap, flatpak, wget|bash, curl|bash), including browser installs. " +
-                "Compile and test under /home/victoria stay allowed.";
+                "guest_shell refused: pipe-to-bash (curl|sh / wget|bash) is blocked in every mode. " +
+                "Use apt via Allow guest sudo, or install packages from the trusted Ubuntu repos.";
+            return false;
+        }
+
+        if (DeniedBrowserInstall.IsMatch(command))
+        {
+            error =
+                "guest_shell refused: installing browsers (firefox/chrome/chromium/…) is blocked " +
+                "so the CUA guest browser stack stays stable. Ask Kayleigh if the guest browser needs a change.";
+            return false;
+        }
+
+        if (!allowElevatedShell && DeniedPackageInstall.IsMatch(command))
+        {
+            error =
+                "guest_shell refused: package install (apt/snap/flatpak) needs Allow guest sudo " +
+                "in Settings → Tools & Access (and NOPASSWD in the guest). " +
+                "Compile and test under the guest home stay allowed without sudo.";
             return false;
         }
 

@@ -1321,9 +1321,11 @@ public partial class MainWindow
         if (BandDoingText is not null)
             BandDoingText.Text = _presenceCurrentActivity ?? NothingRightNow;
 
-        var mind = string.IsNullOrWhiteSpace(_lastHealth.OnHerMind)
-            ? "quiet between talks"
-            : _lastHealth.OnHerMind.Trim();
+        var mindRaw = _lastHealth.OnHerMind?.Trim();
+        var mind = string.IsNullOrWhiteSpace(mindRaw)
+            || mindRaw.Equals("Between talks · quiet", StringComparison.OrdinalIgnoreCase)
+            ? "quiet"
+            : mindRaw;
         if (BandOnHerMindText is not null)
             BandOnHerMindText.Text = $"On her mind — {mind}";
 

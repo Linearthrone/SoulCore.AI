@@ -19,6 +19,7 @@ public sealed class LeisureHostedService : BackgroundService
     private readonly ILeisureSession _session;
     private readonly LeisureRunner _runner;
     private readonly WorkTurnGate _gate;
+    private readonly IPresenceActivityHub? _activity;
     private readonly ILogger<LeisureHostedService> _logger;
 
     public LeisureHostedService(
@@ -30,7 +31,8 @@ public sealed class LeisureHostedService : BackgroundService
         LeisureRunner runner,
         WorkTurnGate gate,
         ILogger<LeisureHostedService> logger,
-        IVictoriaResearchStore? research = null)
+        IVictoriaResearchStore? research = null,
+        IPresenceActivityHub? activity = null)
     {
         _store = store;
         _tasks = tasks;
@@ -40,6 +42,7 @@ public sealed class LeisureHostedService : BackgroundService
         _session = session;
         _runner = runner;
         _gate = gate;
+        _activity = activity;
         _logger = logger;
     }
 
@@ -102,12 +105,27 @@ public sealed class LeisureHostedService : BackgroundService
                     try
                     {
                         using var linked = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, abort);
-                        if (!_session.IsActive)
+                        var interest = await PickInterestAsync(linked.Token).ConfigureAwait(false);
+                        if (string.IsNullOrWhiteSpace(interest))
                         {
-                            var interest = await PickInterestAsync(linked.Token).ConfigureAwait(false);
-                            _session.BeginOrContinue(interest);
+                            if (_session.IsActive)
+                                _session.Clear();
+                            _activity?.NoteIdle();
+                            delay = TimeSpan.FromSeconds(30);
                         }
-                        delay = await _runner.RunOnePassAsync(linked.Token).ConfigureAwait(false);
+                        else
+                        {
+                            var current = _session.CurrentInterest;
+                            var onRealTopic = _session.IsActive
+                                && !string.IsNullOrWhiteSpace(current)
+                                && !string.Equals(
+                                    current,
+                                    LeisurePrompt.DefaultInterest,
+                                    StringComparison.OrdinalIgnoreCase);
+                            if (!onRealTopic)
+                                _session.BeginOrContinue(interest);
+                            delay = await _runner.RunOnePassAsync(linked.Token).ConfigureAwait(false);
+                        }
                     }
                     finally
                     {
@@ -135,25 +153,28 @@ public sealed class LeisureHostedService : BackgroundService
     }
 
     /// <summary>
-    /// Prefer an existing research subject (least recently updated) so the band
-    /// does not forever claim the PROP-17 example "neural interfaces".
+    /// Oldest real research subject. The seeded "neural interfaces" row with no
+    /// papers is not research she did, so it is not an interest and not an activity.
     /// </summary>
-    private async Task<string> PickInterestAsync(CancellationToken cancellationToken)
+    private async Task<string?> PickInterestAsync(CancellationToken cancellationToken)
     {
         if (_research is null)
-            return LeisurePrompt.DefaultInterest;
+            return null;
         try
         {
             var subjects = await _research.ListSubjectsAsync(cancellationToken).ConfigureAwait(false);
-            if (subjects.Count == 0)
-                return LeisurePrompt.DefaultInterest;
-            // ListSubjects is updated_at DESC — take the oldest for rotation.
-            return subjects[^1].Title;
+            var real = subjects
+                .Where(s => !LeisurePrompt.IsPlaceholderSubject(s.Title, s.Summary, s.PaperCount))
+                .ToList();
+            if (real.Count == 0)
+                return null;
+            // ListSubjects is updated_at DESC — take the oldest real subject.
+            return real[^1].Title;
         }
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "R&R interest pick from research subjects failed");
-            return LeisurePrompt.DefaultInterest;
+            return null;
         }
     }
 

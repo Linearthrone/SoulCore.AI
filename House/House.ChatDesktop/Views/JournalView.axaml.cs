@@ -120,6 +120,16 @@ public partial class JournalView : UserControl, IDisposable
         if (EntryList.SelectedItem is not JournalEntryRow row)
             return;
 
+        if (string.Equals(row.BookId, "feeling", StringComparison.OrdinalIgnoreCase))
+        {
+            var reading = FeelingJournalDisplay.Reading(row.Body);
+            EntryBody.Text = string.IsNullOrWhiteSpace(reading)
+                ? ""
+                : reading;
+            SetStatus(string.IsNullOrWhiteSpace(reading) ? "No feeling written." : "Opened a feeling.");
+            return;
+        }
+
         // Topic appends carry subject tags — show them so residue is inspectable.
         var tags = string.IsNullOrWhiteSpace(row.TagsJson) || row.TagsJson == "[]"
             ? "(none)"

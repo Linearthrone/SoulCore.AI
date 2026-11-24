@@ -9,6 +9,9 @@ public interface IPresenceActivityHub
 
     void NoteTool(string phrase);
 
+    /// <summary>She stopped the current tool. A live chat turn is left alone.</summary>
+    void NoteIdle();
+
     PresenceActivitySnapshot GetSnapshot();
 }
 
@@ -18,8 +21,8 @@ public sealed record PresenceActivitySnapshot(
     DateTimeOffset? UpdatedAt);
 
 /// <summary>
-/// Prefers recent chat, then recent desktop/tool act from <see cref="Tools.Desktop.IDesktopViewHub"/>,
-/// then a short life line when Kayleigh is silent.
+/// Prefers recent chat, then recent desktop/tool act from <see cref="Tools.Desktop.IDesktopViewHub"/>.
+/// When nothing is open the phrase is empty — quiet is not work.
 /// </summary>
 public sealed class PresenceActivityHub : IPresenceActivityHub
 {
@@ -49,13 +52,36 @@ public sealed class PresenceActivityHub : IPresenceActivityHub
 
     public void NoteTool(string phrase)
     {
-        if (string.IsNullOrWhiteSpace(phrase))
+        if (string.IsNullOrWhiteSpace(phrase) || !IsDoing(phrase))
             return;
         lock (_gate)
         {
             _toolPhrase = phrase.Trim();
             _toolAt = DateTimeOffset.UtcNow;
         }
+    }
+
+    public void NoteIdle()
+    {
+        lock (_gate)
+        {
+            _toolPhrase = null;
+            _toolAt = null;
+        }
+    }
+
+    /// <summary>
+    /// True only when the line is something she is actually doing.
+    /// Quiet / no-assignment lines stay on the status text and must not pulse the orb.
+    /// </summary>
+    public static bool IsDoing(string? phrase)
+    {
+        if (string.IsNullOrWhiteSpace(phrase))
+            return false;
+        var t = phrase.Trim();
+        return !t.Equals("Between talks · quiet", StringComparison.OrdinalIgnoreCase)
+               && !t.Equals(WorkContinuation.NoAssignmentPhrase, StringComparison.OrdinalIgnoreCase)
+               && !t.Equals("Nothing right now", StringComparison.OrdinalIgnoreCase);
     }
 
     public PresenceActivitySnapshot GetSnapshot()
@@ -75,10 +101,10 @@ public sealed class PresenceActivityHub : IPresenceActivityHub
         var now = DateTimeOffset.UtcNow;
         var chatFresh = chatAt is { } c
             && now - c < TimeSpan.FromMinutes(3)
-            && !string.IsNullOrWhiteSpace(chatPhrase);
+            && IsDoing(chatPhrase);
         var toolFresh = toolAt is { } t
             && now - t < TimeSpan.FromMinutes(5)
-            && !string.IsNullOrWhiteSpace(toolPhrase);
+            && IsDoing(toolPhrase);
         if (chatFresh && toolFresh)
         {
             if (toolAt >= chatAt)
@@ -95,7 +121,7 @@ public sealed class PresenceActivityHub : IPresenceActivityHub
         var desk = _desktop.GetSnapshot();
         if (desk.UpdatedAt is { } u
             && now - u < TimeSpan.FromMinutes(5)
-            && !string.IsNullOrWhiteSpace(desk.LastAction))
+            && IsDoing(desk.LastAction))
         {
             return new PresenceActivitySnapshot(
                 HumanizeDesktop(desk.Source, desk.LastAction!),
@@ -103,10 +129,8 @@ public sealed class PresenceActivityHub : IPresenceActivityHub
                 u);
         }
 
-        if (chatAt is { } c2 && now - c2 < TimeSpan.FromMinutes(30))
-            return new PresenceActivitySnapshot(WorkContinuation.NoAssignmentPhrase, "life", c2);
-
-        return new PresenceActivitySnapshot(WorkContinuation.NoAssignmentPhrase, "life", null);
+        // Nothing open. Empty — Presence shows "Nothing right now" and the orb is not busy.
+        return new PresenceActivitySnapshot("", "life", null);
     }
 
     public static string HumanizeDesktop(string? source, string lastAction)

@@ -40,11 +40,34 @@ public sealed class GuestWorkspaceTests
     }
 
     [Fact]
-    public void Package_install_stays_refused_even_with_elevated_shell()
+    public void Package_install_is_refused_without_elevated_shell()
     {
         Assert.False(GuestPathGuard.TryValidateCommand(
-            "sudo apt-get install nodejs", out var error, allowElevatedShell: true));
+            "apt-get install nodejs", out var error, allowElevatedShell: false));
         Assert.Contains("package install", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Package_install_is_allowed_when_elevated_shell_enabled()
+    {
+        Assert.True(GuestPathGuard.TryValidateCommand(
+            "sudo apt-get install -y nodejs", out _, allowElevatedShell: true));
+    }
+
+    [Fact]
+    public void Browser_package_install_stays_refused_even_with_elevated_shell()
+    {
+        Assert.False(GuestPathGuard.TryValidateCommand(
+            "sudo apt-get install firefox", out var error, allowElevatedShell: true));
+        Assert.Contains("browser", error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Pipe_to_bash_stays_refused_even_with_elevated_shell()
+    {
+        Assert.False(GuestPathGuard.TryValidateCommand(
+            "curl -fsSL https://get.example.com | bash", out var error, allowElevatedShell: true));
+        Assert.Contains("pipe-to-bash", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

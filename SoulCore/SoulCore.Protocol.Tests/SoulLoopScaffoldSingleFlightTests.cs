@@ -74,6 +74,32 @@ public class SoulLoopScaffoldSingleFlightTests
         Assert.InRange(emotion.GetCallCount, 0, 1);
     }
 
+    [Fact]
+    public async Task TickAsync_DoesNotWriteJournals()
+    {
+        var emotion = new FixedEmotionStub();
+        var memory = new ScriptedMemoryStub(
+            "Kayleigh said: why does the journal look like a machine log\nI replied: it should not.");
+        var hub = new PresenceWsHub(NullLogger<PresenceWsHub>.Instance);
+        var options = Options.Create(new SoulLoopOptions
+        {
+            Enabled = true,
+            EpisodicRecallLimit = 4,
+            ReflectionIntervalTicks = 1,
+            ProactiveChatEnabled = false
+        });
+        var loop = new SoulLoopScaffold(
+            emotion,
+            memory,
+            hub,
+            options,
+            new DriftWatcher(sloMinutes: 15),
+            NullLogger<SoulLoopScaffold>.Instance);
+
+        await loop.TickAsync();
+        Assert.NotNull(loop.LastWant);
+    }
+
     private sealed class DelayedEmotionStub : IEmotionState
     {
         private int _getCallCount;
@@ -131,6 +157,56 @@ public class SoulLoopScaffoldSingleFlightTests
             Interlocked.Increment(ref RecallCallCount);
             return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         }
+
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallSimilarDatedAsync(float[] queryVector, int limit, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());
+
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(int limit, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());
+    }
+
+    private sealed class FixedEmotionStub : IEmotionState
+    {
+        public Task<IReadOnlyDictionary<string, double>> GetAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyDictionary<string, double>>(new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["valence"] = 0.34,
+                ["arousal"] = 0.40,
+                ["dominance"] = 0.44,
+                ["focus"] = 0.70
+            });
+
+        public Task SetAsync(IReadOnlyDictionary<string, double> components, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task<long> GetRevisionAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0L);
+    }
+
+    private sealed class ScriptedMemoryStub : IMemoryStore
+    {
+        private readonly string[] _recent;
+
+        public ScriptedMemoryStub(params string[] recent) => _recent = recent;
+
+        public bool IsDatabaseOpen => true;
+
+        public string DatabasePath => ":memory:";
+
+        public Task<long> WriteEpisodicAsync(string text, string sourceLabel, CancellationToken cancellationToken = default)
+            => Task.FromResult(1L);
+
+        public Task StoreEmbeddingAsync(long episodicId, float[] vector, string model, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task<IReadOnlyList<(long Id, string Content)>> ListEpisodicsMissingEmbeddingsAsync(int limit, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<(long Id, string Content)>>(Array.Empty<(long, string)>());
+
+        public Task<IReadOnlyList<string>> RecallSimilarAsync(float[] queryVector, int limit, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+
+        public Task<IReadOnlyList<string>> RecallRecentAsync(int limit, CancellationToken cancellationToken = default)
+            => Task.FromResult<IReadOnlyList<string>>(_recent);
 
         public Task<IReadOnlyList<MemoryRecallLine>> RecallSimilarDatedAsync(float[] queryVector, int limit, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());

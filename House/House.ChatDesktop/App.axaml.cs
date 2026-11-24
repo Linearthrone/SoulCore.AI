@@ -19,6 +19,7 @@ public partial class App : Application
                 PresenceStartupLog.Write("Creating MainWindow");
                 desktop.MainWindow = new MainWindow();
                 PresenceStartupLog.Write("MainWindow created");
+                AttachTrayIcon(desktop);
             }
             catch (Exception ex)
             {

@@ -198,11 +198,40 @@ public class Prop17LeisureTests
         Assert.Equal("Between talks · quiet", session.ActivityLine());
         session.NotePassCompleted();
         Assert.Equal("Reading about neural interfaces · local", session.ActivityLine());
+        session.NoteNotReading();
+        Assert.Equal("Between talks · quiet", session.ActivityLine());
+        session.NotePassCompleted();
         Assert.Equal(
             "Between talks · quiet",
             session.ActivityLine(DateTimeOffset.UtcNow + LeisureSession.FreshPassWindow + TimeSpan.FromSeconds(1)));
         session.Clear();
         Assert.False(session.IsActive);
+    }
+
+    [Fact]
+    public void LeisureSession_ReadingClaimRequiresARealLook()
+    {
+        Assert.False(LeisureSession.PassProducedReading(Array.Empty<string>(), 0));
+        Assert.False(LeisureSession.PassProducedReading(new[] { "task_create" }, 0));
+        Assert.True(LeisureSession.PassProducedReading(new[] { "guest_read_file" }, 0));
+        Assert.True(LeisureSession.PassProducedReading(Array.Empty<string>(), 1));
+    }
+
+    [Fact]
+    public void PlaceholderNeuralInterfacesSubject_IsNotResearchSheDid()
+    {
+        Assert.True(LeisurePrompt.IsPlaceholderSubject(
+            "neural interfaces",
+            LeisurePrompt.SeededSubjectSummary,
+            paperCount: 0));
+        Assert.False(LeisurePrompt.IsPlaceholderSubject(
+            "neural interfaces",
+            "BCI thread",
+            paperCount: 1));
+        Assert.False(LeisurePrompt.IsPlaceholderSubject(
+            "orchids",
+            LeisurePrompt.SeededSubjectSummary,
+            paperCount: 0));
     }
 
     [Fact]
@@ -219,6 +248,8 @@ public class Prop17LeisureTests
         Assert.True(LeisureTools.IsAllowed("task_create"));
         Assert.True(LeisureTools.IsAllowed("research_subject_open"));
         Assert.True(LeisureTools.IsAllowed("research_paper_write"));
+        Assert.True(LeisureTools.IsAllowed("journal_write"));
+        Assert.False(LeisureTools.IsLeisureOnly("journal_write"));
         Assert.True(LeisureTools.IsLeisureOnly("research_paper_write"));
         Assert.False(LeisureTools.IsLeisureOnly("task_list"));
         Assert.False(LeisureTools.IsLeisureOnly("desktop_screenshot"));

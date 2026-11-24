@@ -76,6 +76,7 @@ internal static class MemoryServiceCollectionExtensions
         // ITool singletons — ToolRegistry collects them via IEnumerable<ITool>.
         services.AddSingleton<ITool, RecallMemoryTool>();
         services.AddSingleton<ITool, StoreMemoryTool>();
+        services.AddSingleton<ITool, JournalWriteTool>();
         // PROP-18.2: optional dated timeline (journal + activity-log + episodic).
         services.AddSingleton<ITool, RecallTimelineTool>();
 

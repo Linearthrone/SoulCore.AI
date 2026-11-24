@@ -133,6 +133,32 @@ public class LocalStackControlTests
     }
 
     [Fact]
+    public void AllStopRelativeScript_IsRepoRootScript()
+    {
+        Assert.Equal("ALLSTOP.ps1", LocalStackControl.AllStopRelativeScript);
+    }
+
+    [Fact]
+    public async Task StopStackAsync_FailsWhenScriptMissing()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "hv-repo-stop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "ALLSTART.ps1"), "# test");
+        try
+        {
+            using var stack = new LocalStackControl(dir);
+            var result = await stack.StopStackAsync();
+            Assert.False(result.Ok);
+            Assert.Contains("missing script", result.Detail, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("ALLSTOP.ps1", result.Detail, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+        }
+    }
+
+    [Fact]
     public void ForceUnlockSandboxRelativeScript_IsUnderHouseScripts()
     {
         Assert.Equal(

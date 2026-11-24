@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
-using Avalonia.Layout;
 using Avalonia.Media;
 using House.ChatDesktop.Services;
 using ShapePath = Avalonia.Controls.Shapes.Path;
@@ -11,8 +10,9 @@ using ShapePath = Avalonia.Controls.Shapes.Path;
 namespace House.ChatDesktop.Controls;
 
 /// <summary>
-/// PROP-22 v3 — glass wedges with a large status orb in each, arranged on the
-/// outside of the slab's upper-left corner (board 02). Click outside or Esc closes it.
+/// Glass wedges on a 270° arc from the slab's left border to its top border.
+/// Each orb carries the service name (or a short capitalized abbreviation).
+/// Click outside or Esc closes it.
 /// </summary>
 public partial class RadialStatusWindow : Window
 {
@@ -43,8 +43,9 @@ public partial class RadialStatusWindow : Window
     }
 
     /// <summary>
-    /// Place the ring's origin on the main window's upper-left glass corner.
-    /// The arc uses the open space to the left and above that corner.
+    /// Pin the ring's center on the slab's upper-left corner so the 270° arc
+    /// runs from the left border to the top border. The popup may extend past
+    /// the screen; sliding it back on-screen would pull those edges off the borders.
     /// </summary>
     public void PositionOutside(Window main)
     {
@@ -52,20 +53,12 @@ public partial class RadialStatusWindow : Window
         Rebuild();
 
         var scaling = Math.Max(0.5, main.DesktopScaling);
-        var widthPx = (int)Math.Round(Width * scaling);
-        var heightPx = (int)Math.Round(Height * scaling);
         var corner = (int)Math.Round(4 * scaling);
         var originX = (int)Math.Round(_layout.OriginX * scaling);
         var originY = (int)Math.Round(_layout.OriginY * scaling);
-
-        var screen = main.Screens?.ScreenFromWindow(main) ?? main.Screens?.Primary;
-        var area = screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
-
-        var x = main.Position.X + corner - originX;
-        var y = main.Position.Y + corner - originY;
-        x = Math.Clamp(x, area.X, Math.Max(area.X, area.Right - widthPx));
-        y = Math.Clamp(y, area.Y, Math.Max(area.Y, area.Bottom - heightPx));
-        Position = new PixelPoint(x, y);
+        Position = new PixelPoint(
+            main.Position.X + corner - originX,
+            main.Position.Y + corner - originY);
         ApplyHitRegion();
     }
 
@@ -184,29 +177,44 @@ public partial class RadialStatusWindow : Window
 
         var spec = new Ellipse
         {
-            Width = slot.Diameter * 0.34,
-            Height = slot.Diameter * 0.18,
-            Fill = new SolidColorBrush(Color.FromArgb(dim ? (byte)70 : (byte)150, 255, 255, 255)),
+            Width = slot.Diameter * 0.28,
+            Height = slot.Diameter * 0.14,
+            Fill = new SolidColorBrush(Color.FromArgb(dim ? (byte)50 : (byte)110, 255, 255, 255)),
             IsHitTestVisible = false
         };
-        Canvas.SetLeft(spec, slot.OrbX - slot.Diameter * 0.30);
-        Canvas.SetTop(spec, slot.OrbY - slot.Diameter * 0.34);
+        Canvas.SetLeft(spec, slot.OrbX - slot.Diameter * 0.22);
+        Canvas.SetTop(spec, slot.OrbY - slot.Diameter * 0.40);
         RadialCanvas.Children.Add(spec);
 
+        var caption = RadialCaptions.For(status.Label, slot.Diameter);
+        var font = RadialCaptions.FontSize(slot.Diameter);
+        var ink = DarkInk(color) ? Color.Parse("#14181E") : Color.Parse("#F7FAFF");
+        var shadow = DarkInk(color) ? Color.FromArgb(90, 255, 255, 255) : Color.FromArgb(170, 0, 0, 0);
+        AddCaption(caption, font, slot.OrbX + 1, slot.OrbY + 1, slot.Diameter, shadow);
+        AddCaption(caption, font, slot.OrbX, slot.OrbY, slot.Diameter, ink);
+    }
+
+    private void AddCaption(string text, double font, double centerX, double centerY, double width, Color color)
+    {
         var label = new TextBlock
         {
-            Text = status.Label,
-            FontSize = 10,
-            FontWeight = FontWeight.SemiBold,
-            Foreground = Res("TextBrush"),
-            Width = 76,
+            Text = text,
+            FontSize = font,
+            FontWeight = FontWeight.Bold,
+            Foreground = new SolidColorBrush(color),
+            Width = width,
             TextAlignment = TextAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Center,
             IsHitTestVisible = false
         };
-        Canvas.SetLeft(label, slot.LabelX - 38);
-        Canvas.SetTop(label, slot.LabelY - 7);
+        Canvas.SetLeft(label, centerX - width / 2);
+        Canvas.SetTop(label, centerY - font * 0.72);
         RadialCanvas.Children.Add(label);
+    }
+
+    private static bool DarkInk(Color color)
+    {
+        var luminance = 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B;
+        return luminance > 165;
     }
 
     private static Geometry WedgeGeometry(double cx, double cy, double inner, double outer, double startDeg, double endDeg)

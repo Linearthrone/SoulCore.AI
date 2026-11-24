@@ -57,6 +57,8 @@ internal static class CompanionServiceCollectionExtensions
             mindBlock: sp.GetService<IVictoriaMindBlockBuilder>()));
         services.AddSingleton<ITool, SendScreenshotMmsTool>();
         services.AddHttpClient("sms-outbound-webhook");
+        services.AddSingleton<PrivateJournalKeeper>();
+        services.AddHostedService<PrivateJournalCatchUpService>();
         services.AddSingleton<SoulLoopScaffold>();
         services.AddSingleton<ISoulLoop>(sp => sp.GetRequiredService<SoulLoopScaffold>());
         services.AddHostedService<SoulLoopHostedService>();

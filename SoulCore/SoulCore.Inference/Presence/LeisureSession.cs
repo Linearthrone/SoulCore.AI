@@ -14,6 +14,8 @@ public interface ILeisureSession
     void BeginOrContinue(string interest);
     void NoteUntrustedSummary(string summary);
     void NotePassCompleted();
+    /// <summary>She is not reading. Drops the fresh-pass claim so the band cannot keep a topic she is not in.</summary>
+    void NoteNotReading();
     void Clear();
     string ActivityLine(DateTimeOffset? nowUtc = null);
 }
@@ -75,6 +77,35 @@ public sealed class LeisureSession : ILeisureSession
     {
         lock (_gate)
             _lastPassUtc = DateTimeOffset.UtcNow;
+    }
+
+    public void NoteNotReading()
+    {
+        lock (_gate)
+            _lastPassUtc = null;
+    }
+
+    /// <summary>
+    /// A pass may say "Reading about …" only after a look, read, or research tool
+    /// actually returned something. Starting the pass is not reading.
+    /// </summary>
+    public static bool PassProducedReading(IReadOnlyList<string> toolNames, int untrustedChunkCount)
+    {
+        if (untrustedChunkCount > 0)
+            return true;
+        foreach (var name in toolNames)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                continue;
+            if (name.Contains("read", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("snapshot", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("screenshot", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("research_", StringComparison.OrdinalIgnoreCase)
+                || name.Contains("look", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     public void Clear()
