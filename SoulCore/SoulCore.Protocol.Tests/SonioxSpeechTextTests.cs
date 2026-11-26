@@ -17,6 +17,16 @@ public class SonioxSpeechTextTests
     }
 
     [Fact]
+    public void StripAudioTagsForDisplay_KeepsParagraphBreaks_AndDropsMarkdownBold()
+    {
+        var raw = "[warm] First paragraph.\n\nSecond **bold** paragraph.\n\n\nThird.";
+        var display = SonioxSpeechText.StripAudioTagsForDisplay(raw);
+        Assert.DoesNotContain("[warm]", display);
+        Assert.DoesNotContain("**", display);
+        Assert.Contains("First paragraph.\n\nSecond bold paragraph.\n\nThird.", display);
+    }
+
+    [Fact]
     public void NormalizeForSpeak_DropsMarkdownBoldAndStageParens()
     {
         var raw = "[softly] Hello **dear** (smiles) friend";

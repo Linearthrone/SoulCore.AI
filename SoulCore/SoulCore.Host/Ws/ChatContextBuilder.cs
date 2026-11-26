@@ -4,6 +4,7 @@ using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
 using SoulCore.Host.Growth;
+using SoulCore.Host.Loop;
 using SoulCore.Inference.Clients;
 using SoulCore.Inference.Presence;
 using SoulCore.Inference.Tooling;
@@ -42,6 +43,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     private readonly IGrowthService? _growth;
     private readonly IVictoriaJournalStore? _journals;
     private readonly IVictoriaActivitiesLogStore? _activitiesLog;
+    private readonly IFocusBoard? _focus;
     private readonly ILogger<ChatContextBuilder> _logger;
 
     public ChatContextBuilder(
@@ -54,7 +56,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IVictoriaSopStore? sops = null,
         IGrowthService? growth = null,
         IVictoriaJournalStore? journals = null,
-        IVictoriaActivitiesLogStore? activitiesLog = null)
+        IVictoriaActivitiesLogStore? activitiesLog = null,
+        IFocusBoard? focus = null)
     {
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
@@ -66,6 +69,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         _growth = growth;
         _journals = journals;
         _activitiesLog = activitiesLog;
+        _focus = focus;
     }
 
     /// <inheritdoc />
@@ -129,6 +133,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             identityAnchors.Count,
             emotionPreamble.Length);
 
+        var focusBlock = await LoadFocusBlockAsync(cancellationToken).ConfigureAwait(false);
         var preamble = BuildContextPreamble(
             floors,
             datedMemories,
@@ -136,7 +141,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             compass,
             contextTraits,
             growthTraits,
-            daybookLines);
+            daybookLines,
+            focusBlock: focusBlock);
 
         if (useToolLoop)
         {
@@ -176,7 +182,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IReadOnlyList<VictoriaMindBlock.ContextTraitLine>? contextTraits = null,
         IReadOnlyList<GrowthTraitLine>? growthTraits = null,
         IReadOnlyList<DaybookTape.DaybookLine>? daybookLines = null,
-        DateTimeOffset? utcNow = null)
+        DateTimeOffset? utcNow = null,
+        string? focusBlock = null)
     {
         ArgumentNullException.ThrowIfNull(emotionPreamble);
 
@@ -189,10 +196,11 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             contextTraits: contextTraits,
             growthTraits: growthTraits);
         var identityMind = identityBlock + mindBlock;
+        var focus = string.IsNullOrWhiteSpace(focusBlock) ? "" : "\n\n" + focusBlock.Trim();
 
         // Reserve room for memory steering so it stays with [Memory], not after emotion.
         var steeringBudget = MemorySteeringGuidance.Block.Length + 4;
-        var remaining = ContextPreambleCharLimit - identityMind.Length - steeringBudget;
+        var remaining = ContextPreambleCharLimit - identityMind.Length - focus.Length - steeringBudget;
 
         // PROP-18.2: [Daybook] inside identity/memory budget; soft-capped so leisure
         // provenance-tagged crumbs cannot starve episodic [Memory].
@@ -214,7 +222,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         var steeredMemory = MemorySteeringGuidance.AppendToPreamble(memoryBlock);
         // PROP-21: Soniox speech-format rules (audio tags; no ** / (stage) delivery).
         var speech = "\n\n" + SoulCore.Host.Voice.SonioxSpeechText.SpeechFormatGuidanceBlock;
-        return string.Concat(identityMind, daybookBlock, steeredMemory, speech, "\n\n", emotionPreamble);
+        return string.Concat(identityMind, focus, daybookBlock, steeredMemory, speech, "\n\n", emotionPreamble);
     }
 
     /// <summary>
@@ -314,6 +322,33 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     /// PROP-20.34: one trusted-store read → preamble + flat-affect label (no second GetAsync).
     /// On failure: empty preamble continues chat; null label skips flat-affect filter.
     /// </summary>
+    private async Task<string> LoadFocusBlockAsync(CancellationToken cancellationToken)
+    {
+        if (_focus is null)
+            return string.Empty;
+        try
+        {
+            if (!_focus.HasPoints)
+            {
+                var recent = await _memory.RecallRecentDatedAsync(40, cancellationToken).ConfigureAwait(false);
+                for (var i = recent.Count - 1; i >= 0; i--)
+                {
+                    var when = DateTimeOffset.TryParse(recent[i].OccurredAt, out var parsed)
+                        ? parsed
+                        : DateTimeOffset.UtcNow;
+                    _focus.NoteEpisode(recent[i].Content, when);
+                }
+            }
+
+            return _focus.Render(DateTimeOffset.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Focus board load failed; chat continues without it");
+            return string.Empty;
+        }
+    }
+
     private async Task<(string Preamble, string? Label)> LoadEmotionPreambleAndLabelSafeAsync(
         CancellationToken cancellationToken)
     {
@@ -385,6 +420,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         CancellationToken cancellationToken)
     {
         if (_sops is null)
+            return string.Empty;
+        if (WorkContinuation.IsHandsOff(userText))
             return string.Empty;
 
         try

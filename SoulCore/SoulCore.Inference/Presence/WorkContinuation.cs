@@ -43,7 +43,14 @@ public static class WorkContinuation
     public const string PresenceSessionId = "presence-local";
 
     private static readonly Regex UserStop = new(
-        @"^(?:stop|wait|pause|hold on)\b|\bhands off\b|\bdon'?t (?:click|type|continue|touch)\b",
+        @"^(?:stop|wait|pause|hold on)\b|\bhands off\b|\bdon'?t (?:click|type|continue|touch)\b|(?<!(?:don'?t|do not)\s)\bstop\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Kayleigh closed the current course. A standing BE102 / Maestro row must not stay live.
+    /// </summary>
+    private static readonly Regex CourseClosed = new(
+        @"\b(?:no(?:\s+more)?\s+(?:lessons?|classwork|coursework)|(?:course|class|be-?102)\s+is\s+(?:finished|done|complete|over)|(?:finished|completed|done)\s+(?:with\s+)?(?:that\s+|the\s+|this\s+)?(?:course|class|be-?102)|leave\s+maestro\s+alone|don'?t\s+(?:go\s+(?:back\s+)?to|open|touch)\s+maestro)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex Handoff = new(
@@ -62,6 +69,23 @@ public static class WorkContinuation
 
     public static bool IsUserStop(string? userText)
         => !string.IsNullOrWhiteSpace(userText) && UserStop.IsMatch(userText.Trim());
+
+    public static bool IsCourseClosed(string? userText)
+        => !string.IsNullOrWhiteSpace(userText) && CourseClosed.IsMatch(userText);
+
+    private static readonly Regex CourseAsk = new(
+        @"\b(?:maestro|be-?102|lessons?|classwork|coursework)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>She is being asked to do the course, not told that it is finished.</summary>
+    public static bool IsCourseAsk(string? userText)
+        => !IsCourseClosed(userText)
+           && !string.IsNullOrWhiteSpace(userText)
+           && CourseAsk.IsMatch(userText);
+
+    /// <summary>Stop, or the course she was assigned is finished. Either one ends the live pass.</summary>
+    public static bool IsHandsOff(string? userText)
+        => IsUserStop(userText) || IsCourseClosed(userText);
 
     public static bool IsHandoff(string? reply)
         => !string.IsNullOrWhiteSpace(reply) && Handoff.IsMatch(reply);

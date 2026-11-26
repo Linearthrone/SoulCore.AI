@@ -52,6 +52,8 @@ public sealed class ChatSendHandler
     private readonly VoiceCallHandler? _voiceCall;
     private readonly InferenceRuntimeSelection? _runtimeSelection;
     private readonly PrivateJournalKeeper? _journal;
+    private readonly IVictoriaResearchStore? _research;
+    private readonly IFocusBoard? _focus;
     private readonly ILogger<ChatSendHandler> _logger;
 
     public ChatSendHandler(
@@ -78,7 +80,9 @@ public sealed class ChatSendHandler
         ILeisureSession? leisure = null,
         VoiceCallHandler? voiceCall = null,
         InferenceRuntimeSelection? runtimeSelection = null,
-        PrivateJournalKeeper? journal = null)
+        PrivateJournalKeeper? journal = null,
+        IVictoriaResearchStore? research = null,
+        IFocusBoard? focus = null)
     {
         _inference = inference ?? throw new ArgumentNullException(nameof(inference));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
@@ -104,6 +108,8 @@ public sealed class ChatSendHandler
         _voiceCall = voiceCall;
         _runtimeSelection = runtimeSelection;
         _journal = journal;
+        _research = research;
+        _focus = focus;
     }
 
     public async Task HandleAsync(
@@ -135,14 +141,23 @@ public sealed class ChatSendHandler
         if (chatText.Length == 0)
             chatText = "Kayleigh attached an image. Look at it carefully and respond.";
 
+        var handsOff = WorkContinuation.IsHandsOff(chatText);
+
         // Abort R&R before waiting on the turn gate so leisure releases promptly
         // instead of forcing Kayleigh's chat to queue behind an APA/research pass.
+        // A stop also cancels the desktop/tool pass already holding the gate.
         _lease?.Abort("human-chat");
         _leisure?.Clear();
+        if (handsOff)
+            _turnGate?.Interrupt();
 
         var holdGate = _turnGate is not null;
         if (holdGate)
             await _turnGate!.WaitAsync(cancellationToken).ConfigureAwait(false);
+        using var workCts = _turnGate is null
+            ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken)
+            : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _turnGate.WorkToken);
+        var workCt = workCts.Token;
         try
         {
         // Re-assert after the wait in case a leisure tick raced the abort.
@@ -161,7 +176,7 @@ public sealed class ChatSendHandler
 
         await _emotionSnapshot.SendAsync(socket, frame.Id, cancellationToken).ConfigureAwait(false);
 
-        var useToolLoop = _chatOptions.UseToolLoop;
+        var useToolLoop = _chatOptions.UseToolLoop && !handsOff;
         var continuityTask = LoadWakeContinuityAsync(historySessionId, cancellationToken);
         var contextTask = _contextBuilder.BuildAsync(
             modelUserText,
@@ -227,7 +242,7 @@ public sealed class ChatSendHandler
                             historySessionId,
                             passTools,
                             passTrace,
-                            cancellationToken,
+                            workCt,
                             async (toolName, ct) =>
                             {
                                 var phrase = WorkContinuation.PhraseForTool(toolName);
@@ -270,12 +285,17 @@ public sealed class ChatSendHandler
             }
             else
             {
-                var result = await CompleteChatAsync(modelUserText, chatContext.Preamble, cancellationToken)
+                var result = await CompleteChatAsync(modelUserText, chatContext.Preamble, workCt)
                     .ConfigureAwait(false);
                 reply = result.Text;
                 provider = result.Provider;
                 AppendPlainTurn(historySessionId, modelUserText, reply);
             }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Chat turn interrupted — Kayleigh sent a stop");
+            return;
         }
         catch (Exception ex)
         {
@@ -382,15 +402,62 @@ public sealed class ChatSendHandler
         }
     }
 
+    private static bool IsMaestroCourseTask(VictoriaTask row)
+    {
+        if (string.Equals(row.Surface, "maestro", StringComparison.OrdinalIgnoreCase))
+            return true;
+        var title = row.Title ?? string.Empty;
+        return title.Contains("BE102", StringComparison.OrdinalIgnoreCase)
+               || title.Contains("Maestro", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsOpenCourseTask(VictoriaTask row)
+    {
+        var open = string.Equals(row.Status, "in_progress", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(row.Status, "todo", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(row.Status, "suspended", StringComparison.OrdinalIgnoreCase);
+        return open && IsMaestroCourseTask(row);
+    }
+
     private async Task RememberAssignmentAsync(string userText, CancellationToken cancellationToken)
     {
         if (_assigned is null)
             return;
-        if (WorkContinuation.IsUserStop(userText))
+        if (WorkContinuation.IsHandsOff(userText))
         {
-            if (_assigned.RunningId is { } rid && _tasks is not null)
-                await _tasks.SuspendAsync(rid, "Stopped by Kayleigh.", cancellationToken).ConfigureAwait(false);
-            _assigned.Clear();
+            var reason = WorkContinuation.IsCourseClosed(userText)
+                ? "Course is finished. No classwork until the next course opens."
+                : "Stopped by Kayleigh.";
+            var running = _assigned.RunningId;
+            if (_tasks is not null)
+            {
+                if (WorkContinuation.IsUserStop(userText) && running is { } rid)
+                    await _tasks.SuspendAsync(rid, reason, cancellationToken).ConfigureAwait(false);
+
+                if (WorkContinuation.IsCourseClosed(userText))
+                {
+                    var courseRows = await _tasks.ListAsync(null, cancellationToken).ConfigureAwait(false);
+                    foreach (var row in courseRows)
+                    {
+                        if (!IsOpenCourseTask(row))
+                            continue;
+                        await _tasks.SuspendAsync(row.Id, reason, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+            }
+
+            if (WorkContinuation.IsUserStop(userText))
+            {
+                _assigned.Clear();
+            }
+            else if (running is { } id && _tasks is not null)
+            {
+                var current = await _tasks.GetAsync(id, cancellationToken).ConfigureAwait(false);
+                if (current is null
+                    || !string.Equals(current.Status, "in_progress", StringComparison.OrdinalIgnoreCase))
+                    _assigned.Clear();
+            }
+
             return;
         }
 
@@ -398,6 +465,8 @@ public sealed class ChatSendHandler
             return;
 
         var rows = await _tasks.ListAsync(null, cancellationToken).ConfigureAwait(false);
+        if (!WorkContinuation.IsCourseAsk(userText))
+            rows = rows.Where(t => !IsOpenCourseTask(t) && !IsMaestroCourseTask(t)).ToList();
         var next = WorkContinuation.NextOpenTask(rows);
         if (next is null)
             return;
@@ -481,7 +550,7 @@ public sealed class ChatSendHandler
         {
             var limit = _chatOptions.MaxSessionHistoryMessages;
             if (limit < 2)
-                limit = 40;
+                limit = 240;
 
             var recent = await _transcript
                 .GetRecentAsync(historySessionId, limit, cancellationToken)
@@ -545,6 +614,15 @@ public sealed class ChatSendHandler
             var episodicId = await _memory
                 .WriteEpisodicAsync(episode, "chat", cancellationToken)
                 .ConfigureAwait(false);
+
+            try
+            {
+                _focus?.Note(modelUserText, reply, DateTimeOffset.UtcNow);
+            }
+            catch (Exception focusEx)
+            {
+                _logger.LogDebug(focusEx, "Focus board note failed");
+            }
 
             if (_embeddings.IsEnabled)
             {
@@ -647,7 +725,7 @@ public sealed class ChatSendHandler
             prior.Count,
             images?.Count ?? 0);
 
-        var tools = LeisureTools.ForWorkSurface(_toolRegistry.GetDefinitions());
+        var tools = LeisureTools.ForChatSurface(_toolRegistry.GetDefinitions());
         var trackingRegistry = new TrackingToolRegistry(
             _toolRegistry, dispatchedToolNames, toolTrace, beforeTool);
 
@@ -699,6 +777,15 @@ public sealed class ChatSendHandler
                     lastError,
                     "Ollama tool-loop returned empty with no tools; synthesizing no-tools line.");
             }
+        }
+
+        var wrotePaper = toolTrace.Any(t =>
+            string.Equals(t.Name, "research_paper_write", StringComparison.Ordinal));
+        if (WorkReport.ShouldFile(replyText, wrotePaper, usedTools: toolTrace.Count > 0))
+        {
+            var filed = await FileLongWorkAsync(replyText, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(filed))
+                replyText = filed;
         }
 
         AppendToolLoopTurn(historySessionId, text, toolTrace, replyText);
@@ -793,6 +880,61 @@ public sealed class ChatSendHandler
     private static long EstimateTokens(int charCount) =>
         charCount <= 0 ? 0 : (long)Math.Ceiling(charCount / 4.0);
 
+    private const int HistoryToolChars = 8000;
+
+    private static string ClipHistoryTool(string? content)
+    {
+        if (string.IsNullOrEmpty(content) || content.Length <= HistoryToolChars)
+            return content ?? string.Empty;
+        return content[..HistoryToolChars] + "\n…[tool result clipped in later turns; it was used on the turn it ran]";
+    }
+
+    /// <summary>
+    /// Puts a long work reply into the research library and returns the short chat text.
+    /// Returns null when filing is unavailable, so the original reply still goes to chat.
+    /// </summary>
+    private async Task<string?> FileLongWorkAsync(string reply, CancellationToken cancellationToken)
+    {
+        if (_research is null)
+            return null;
+
+        try
+        {
+            var subjects = await _research.ListSubjectsAsync(cancellationToken).ConfigureAwait(false);
+            var subject = subjects.Count > 0
+                ? subjects[0]
+                : await _research.OpenOrCreateSubjectAsync(
+                    "Project work",
+                    "Notes from desk work that were too long for chat.",
+                    cancellationToken).ConfigureAwait(false);
+
+            var title = WorkReport.TitleFrom(reply);
+            var lead = reply.Length > 400 ? reply[..400].TrimEnd() + "…" : reply.Trim();
+            var paper = await _research.UpsertPaperAsync(
+                    subject.Id,
+                    title,
+                    "review",
+                    lead,
+                    reply,
+                    null,
+                    "draft",
+                    paperId: null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            _logger.LogInformation(
+                "Filed long work reply as paper {PaperId} under subject {SubjectId}",
+                paper.Id,
+                subject.Id);
+            return WorkReport.ChatSummary(reply, subject.Title, title, paper.Id);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogWarning(ex, "Could not file the long work reply; sending it in chat");
+            return null;
+        }
+    }
+
     private void AppendPlainTurn(string historySessionId, string userText, string assistantText)
     {
         _sessionHistory.AppendTurn(
@@ -841,7 +983,7 @@ public sealed class ChatSendHandler
                 {
                     Role = "tool",
                     Name = t.Name,
-                    Content = t.Content ?? string.Empty
+                    Content = ClipHistoryTool(t.Content)
                 });
             }
         }

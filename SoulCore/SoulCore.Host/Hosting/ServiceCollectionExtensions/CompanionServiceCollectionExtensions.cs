@@ -80,6 +80,7 @@ internal static class CompanionServiceCollectionExtensions
         // PROP-20.4: shared mind-block (floors + resting) for chat + SMS/leisure soft-deps.
         services.AddSingleton<IGrowthService, GrowthService>();
         services.AddSingleton<IVictoriaMindBlockBuilder, VictoriaMindBlockBuilder>();
+        services.AddSingleton<IFocusBoard, FileFocusBoard>();
         services.AddSingleton<IChatContextBuilder, ChatContextBuilder>();
         services.AddSingleton<EmotionSnapshotSender>();
         services.AddSingleton<ChatPostEffectsHandler>();

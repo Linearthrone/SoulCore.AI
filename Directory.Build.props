@@ -1,8 +1,8 @@
 <Project>
   <PropertyGroup>
     <!-- One product version for Presence, Host, and the class libraries they ship. -->
-    <Version>1.1.6</Version>
-    <InformationalVersion>1.1.6</InformationalVersion>
+    <Version>1.1.7</Version>
+    <InformationalVersion>1.1.7</InformationalVersion>
   </PropertyGroup>
 
   <!-- SixLabors.ImageSharp 3.2+ requires a license for Release (Debug warns only).

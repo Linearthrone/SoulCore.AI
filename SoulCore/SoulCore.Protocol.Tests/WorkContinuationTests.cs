@@ -36,6 +36,25 @@ public class WorkContinuationTests
             "stop",
             "[agent loop hit MaxToolIterations cap without a final text turn]",
             usedWorkTools: true));
+        Assert.True(WorkContinuation.IsUserStop("please stop"));
+        Assert.False(WorkContinuation.IsUserStop("don't stop the contrast work"));
+    }
+
+    [Theory]
+    [InlineData("there is no lessons, we have completed that course")]
+    [InlineData("leave maestro alone until the next course")]
+    [InlineData("there is no coursework to be done today")]
+    [InlineData("the course is finished")]
+    public void Course_closed_is_hands_off(string text)
+    {
+        Assert.True(WorkContinuation.IsCourseClosed(text));
+        Assert.True(WorkContinuation.IsHandsOff(text));
+    }
+
+    [Fact]
+    public void Contrast_project_is_not_a_closed_course()
+    {
+        Assert.False(WorkContinuation.IsCourseClosed("keep going on the contrast project"));
     }
 
     [Fact]

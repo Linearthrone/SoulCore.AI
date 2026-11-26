@@ -93,13 +93,15 @@ public sealed class AssignedWorkHostedService : BackgroundService
                 await _gate.WaitAsync(stoppingToken).ConfigureAwait(false);
                 try
                 {
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(
+                        stoppingToken, _gate.WorkToken);
                     if (_lease.IsHeld
                         && string.Equals(_lease.Holder, InferenceLease.LeisureHolder, StringComparison.Ordinal))
                     {
                         delay = TimeSpan.FromSeconds(3);
                     }
                     else if (_store.RunningId is not null)
-                        delay = await _runner.RunOnePassAsync(stoppingToken).ConfigureAwait(false);
+                        delay = await _runner.RunOnePassAsync(linked.Token).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -109,6 +111,11 @@ public sealed class AssignedWorkHostedService : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Assigned work pass interrupted — Kayleigh said stop");
+                delay = TimeSpan.FromSeconds(2);
             }
             catch (Exception ex)
             {

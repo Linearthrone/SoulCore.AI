@@ -27,7 +27,8 @@ public static partial class SonioxSpeechText
             return string.Empty;
 
         var s = AudioTagRegex().Replace(text, " ");
-        s = CollapseWs(s);
+        s = MarkdownBoldRegex().Replace(s, "$1");
+        s = CollapseForDisplay(s);
         return s.Trim();
     }
 
@@ -51,7 +52,52 @@ public static partial class SonioxSpeechText
         When you speak (Call / audible reply), write Soniox audio tags in English brackets before clauses — e.g. [warm], [chuckles], [softly], [excited], [pause].
         Shape emphasis with *word*, UPPERCASE, ..., —, ! — not markdown **bold** and not parenthetical stage directions like (smiles) or (laughs).
         Tags are delivery cues; do not narrate that you are using a tag.
+
+        [Chat]
+        Kayleigh reads the reply on screen. Write short paragraphs separated by a blank line. Never one continuous paragraph. No markdown bold.
+        When he asks for research, legwork, or a look into something: do that work, then file it with research_subject_open and research_paper_write. Put every file, draft, or prototype path in the paper. The chat reply is a short summary that names the report. Do not paste the build log, commit hashes, or a file-by-file diary into chat.
+        The earlier turns are still in front of you. A check, a page, or a bug you are figuring out is one part of the project. Do not let that part become the project.
+        BE102 and Maestro classwork are finished until Kayleigh says the next course is open. Do not open Maestro or the Learn tab on your own.
         """;
+
+    /// <summary>
+    /// Collapse spaces and tabs. Keep paragraph breaks so chat is not one squashed line.
+    /// </summary>
+    private static string CollapseForDisplay(string s)
+    {
+        var sb = new StringBuilder(s.Length);
+        var prevSpace = false;
+        var newlineRun = 0;
+        foreach (var ch in s)
+        {
+            if (ch == '\r')
+                continue;
+            if (ch == '\n')
+            {
+                if (prevSpace && sb.Length > 0 && sb[^1] == ' ')
+                    sb.Length--;
+                if (newlineRun < 2)
+                    sb.Append('\n');
+                newlineRun++;
+                prevSpace = false;
+                continue;
+            }
+
+            newlineRun = 0;
+            if (ch is ' ' or '\t')
+            {
+                if (!prevSpace)
+                    sb.Append(' ');
+                prevSpace = true;
+                continue;
+            }
+
+            sb.Append(ch);
+            prevSpace = false;
+        }
+
+        return sb.ToString();
+    }
 
     private static string CollapseWs(string s)
     {

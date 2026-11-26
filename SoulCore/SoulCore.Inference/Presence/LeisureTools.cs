@@ -91,13 +91,31 @@ public static class LeisureTools
         return all.Where(d => IsAllowed(d.Name)).ToList();
     }
 
-    /// <summary>Drop R&amp;R-only tools from chat / assigned-work tool lists.</summary>
+    /// <summary>Drop R&amp;R-only tools from assigned-work tool lists.</summary>
     public static IReadOnlyList<ToolDefinition> ForWorkSurface(IReadOnlyList<ToolDefinition> all)
     {
         if (all is null || all.Count == 0)
             return Array.Empty<ToolDefinition>();
         return all.Where(d => !IsLeisureOnly(d.Name)).ToList();
     }
+
+    /// <summary>
+    /// Desk chat keeps the work tools and the research-report tools, so a
+    /// research ask can be filed instead of narrated as one long bubble.
+    /// </summary>
+    public static IReadOnlyList<ToolDefinition> ForChatSurface(IReadOnlyList<ToolDefinition> all)
+    {
+        if (all is null || all.Count == 0)
+            return Array.Empty<ToolDefinition>();
+        return all.Where(d => !IsLeisureOnly(d.Name) || IsResearchReport(d.Name)).ToList();
+    }
+
+    private static bool IsResearchReport(string? name) =>
+        name is "research_subject_list"
+            or "research_subject_open"
+            or "research_paper_list"
+            or "research_paper_get"
+            or "research_paper_write";
 
     public static IToolRegistry FilterRegistry(IToolRegistry inner) =>
         new FilteringRegistry(inner);

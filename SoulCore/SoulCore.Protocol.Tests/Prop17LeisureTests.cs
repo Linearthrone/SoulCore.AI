@@ -263,6 +263,10 @@ public class Prop17LeisureTests
         var work = LeisureTools.ForWorkSurface(mixed);
         Assert.Equal(2, work.Count);
         Assert.DoesNotContain(work, d => d.Name.StartsWith("research_", StringComparison.OrdinalIgnoreCase));
+
+        var chat = LeisureTools.ForChatSurface(mixed);
+        Assert.Equal(3, chat.Count);
+        Assert.Contains(chat, d => d.Name == "research_paper_write");
     }
 
     [Fact]
