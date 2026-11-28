@@ -39,6 +39,7 @@ public sealed class AssignedWorkRunner
     private readonly IBlockedAsideNotice _aside;
     private readonly IIdleParkedWorkBudget _budget;
     private readonly IActivityResidueWriter? _residue;
+    private readonly IVictoriaProjectBookStore? _projectBooks;
     private readonly ILogger<AssignedWorkRunner> _logger;
     private int _noToolStreak;
     private long? _streakFor;
@@ -61,7 +62,8 @@ public sealed class AssignedWorkRunner
         IPresenceActivityHub? activity = null,
         IChatTranscriptStore? transcript = null,
         IEmotionState? emotion = null,
-        IActivityResidueWriter? residue = null)
+        IActivityResidueWriter? residue = null,
+        IVictoriaProjectBookStore? projectBooks = null)
     {
         _store = store;
         _tasks = tasks;
@@ -78,6 +80,7 @@ public sealed class AssignedWorkRunner
         _activity = activity;
         _transcript = transcript;
         _emotion = emotion;
+        _projectBooks = projectBooks;
         _residue = residue;
     }
 
@@ -209,6 +212,8 @@ public sealed class AssignedWorkRunner
         {
             _logger.LogDebug(ex, "Assigned work spend record failed");
         }
+
+        await RecordProjectBookAsync(task, reply, noting.Names, cancellationToken).ConfigureAwait(false);
 
         var visible = WorkContinuation.VisibleText(reply, continuing: true);
         // Persist into presence-local so the next assigned pass (and human chat)
@@ -379,6 +384,33 @@ public sealed class AssignedWorkRunner
             _budgetSession = false;
         }
         _store.Clear();
+    }
+
+    /// <summary>
+    /// Keeps this pass in the assignment's project book. The presence line is unchanged.
+    /// </summary>
+    private async Task RecordProjectBookAsync(
+        VictoriaTask task,
+        string reply,
+        IEnumerable<string> toolNames,
+        CancellationToken cancellationToken)
+    {
+        if (_projectBooks is null)
+            return;
+        if (!ProjectBook.ShouldRecord(reply, projectWork: true))
+            return;
+
+        var title = ProjectBook.TitleFor(task.Title, task.Description);
+        var tools = string.Join(", ", toolNames.Where(WorkContinuation.IsWorkTool).Distinct(StringComparer.Ordinal));
+        try
+        {
+            await _projectBooks.AppendAsync(title, task.Title, reply, tools, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogDebug(ex, "Assigned work project-book entry failed");
+        }
     }
 
     /// <summary>PROP-18.7: activities log + topic journal for parked/assigned work passes.</summary>

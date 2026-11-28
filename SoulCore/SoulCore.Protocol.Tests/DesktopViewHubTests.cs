@@ -32,6 +32,39 @@ public class DesktopViewHubTests
     }
 
     [Fact]
+    public void RecordScreenshot_EyesFrameSurvivesLaterDesktopCapture()
+    {
+        var dir = NewTempGallery();
+        try
+        {
+            var hub = new DesktopViewHub(() => true, dir);
+            var eyes = new byte[] { 9, 9, 9, 9 };
+            hub.RecordScreenshot(eyes, "png", 32, 24, null, DesktopViewHub.SourceEyes, "eye_capture 32x24");
+            hub.RecordScreenshot(
+                new byte[] { 1, 2, 3 },
+                "png",
+                8,
+                8,
+                null,
+                DesktopViewHub.SourceDesktop,
+                "desktop_screenshot");
+
+            var snap = hub.GetSnapshot();
+            Assert.Equal(DesktopViewHub.SourceDesktop, snap.Source);
+            Assert.Equal(new byte[] { 1, 2, 3 }, hub.TryGetImageBytes());
+            Assert.True(snap.EyesHasImage);
+            Assert.Equal(32, snap.EyesWidth);
+            Assert.Equal(24, snap.EyesHeight);
+            Assert.Equal("eye_capture 32x24", snap.EyesLastAction);
+            Assert.Equal(eyes, hub.TryGetEyesImageBytes());
+        }
+        finally
+        {
+            TryDeleteDir(dir);
+        }
+    }
+
+    [Fact]
     public void TryRecordFromToolData_ReadsAnonymousBytes()
     {
         var dir = NewTempGallery();

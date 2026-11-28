@@ -15,6 +15,7 @@ public partial class MainWindow
         Journal,
         Activities,
         Research,
+        Project,
         Bond,
         Tasks,
         WorkForm,
@@ -40,6 +41,7 @@ public partial class MainWindow
             Screen.Journal => JournalScreen,
             Screen.Activities => ActivitiesScreen,
             Screen.Research => ResearchScreen,
+            Screen.Project => ProjectScreen,
             Screen.Bond => BondScreen,
             Screen.Tasks => TasksScreen,
             Screen.WorkForm => WorkItemFormScreen,
@@ -73,6 +75,9 @@ public partial class MainWindow
             case Screen.Research:
                 _ = ResearchPane.ReloadAsync();
                 break;
+            case Screen.Project:
+                _ = ProjectPane.ReloadAsync();
+                break;
             case Screen.Bond:
                 UpdateIdentityDetail();
                 break;
@@ -105,6 +110,7 @@ public partial class MainWindow
             "journal" => Screen.Journal,
             "activities" => Screen.Activities,
             "research" => Screen.Research,
+            "projects" => Screen.Project,
             "bond" => Screen.Bond,
             "tasks" => Screen.Tasks,
             "calendar" => Screen.Calendar,
@@ -124,6 +130,7 @@ public partial class MainWindow
         try { JournalPane.Dispose(); } catch { /* ignore */ }
         try { ActivitiesPane.Dispose(); } catch { /* ignore */ }
         try { ResearchPane.Dispose(); } catch { /* ignore */ }
+        try { ProjectPane.Dispose(); } catch { /* ignore */ }
         _inferenceProfiles.Dispose();
         _systemLog.Dispose();
     }

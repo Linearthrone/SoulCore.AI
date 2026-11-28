@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     private int? _desktopCursorX;
     private int? _desktopCursorY;
     private string? _lastDesktopImageHash;
+    private string? _lastEyesImageHash;
     private string? _lastDesktopDiskPath;
     private string? _lastDesktopGalleryDir;
     private string? _lastDesktopGallerySignature;

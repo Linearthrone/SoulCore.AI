@@ -20,6 +20,12 @@ public sealed class UnrealBridgeOptions
     /// <summary>Attempt connect on Host start. Failures must not crash Host.</summary>
     public bool ConnectOnStartup { get; set; } = true;
 
+    /// <summary>
+    /// While disconnected, try the UE socket again on this interval.
+    /// <c>0</c> keeps the old behavior: startup plus the next verb only.
+    /// </summary>
+    public int RecheckSeconds { get; set; } = 30;
+
     /// <summary>Tailscale hops need more headroom than loopback.</summary>
     public int ConnectTimeoutSeconds { get; set; } = 10;
 }

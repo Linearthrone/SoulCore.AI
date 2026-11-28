@@ -34,4 +34,11 @@ public static class SecretNames
     /// (KsDevice). Never commit values. Optional alias: <c>VBOX_GUEST_PASS</c>.
     /// </summary>
     public const string VboxGuestPass = "SOULCORE_VBOX_GUEST_PASS";
+
+    /// <summary>
+    /// Bearer token for the Shadow desktop agent (<c>shadow-desk</c> on
+    /// <c>house-victoria:8091</c>). Must match <c>SHADOW_DESK_TOKEN</c> on that
+    /// machine. At least 32 characters. Never commit values.
+    /// </summary>
+    public const string ShadowDeskToken = "SOULCORE_SHADOW_DESK_TOKEN";
 }

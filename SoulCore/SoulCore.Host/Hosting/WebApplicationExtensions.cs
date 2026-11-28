@@ -429,6 +429,61 @@ internal static class WebApplicationExtensions
             });
         });
 
+        // Project books: work she did, and what she thought while doing it.
+        // Separate from private journals and from research subjects.
+        app.MapGet("/projects/books", async (
+            IVictoriaProjectBookStore books,
+            CancellationToken cancellationToken) =>
+        {
+            var rows = await books.ListBooksAsync(cancellationToken).ConfigureAwait(false);
+            return Results.Json(new
+            {
+                count = rows.Count,
+                books = rows.Select(b => new
+                {
+                    id = b.Id,
+                    slug = b.Slug,
+                    title = b.Title,
+                    summary = b.Summary,
+                    entryCount = b.EntryCount,
+                    updatedAt = b.UpdatedAt
+                })
+            });
+        });
+
+        app.MapGet("/projects/books/{id:long}/entries", async (
+            long id,
+            IVictoriaProjectBookStore books,
+            CancellationToken cancellationToken) =>
+        {
+            if (id <= 0)
+                return Results.Json(new { error = "id must be positive" }, statusCode: StatusCodes.Status400BadRequest);
+            var book = await books.GetBookAsync(id, cancellationToken).ConfigureAwait(false);
+            if (book is null)
+                return Results.Json(new { error = "book not found", id }, statusCode: StatusCodes.Status404NotFound);
+            var entries = await books.ListEntriesAsync(id, 80, cancellationToken).ConfigureAwait(false);
+            return Results.Json(new
+            {
+                book = new
+                {
+                    id = book.Id,
+                    title = book.Title,
+                    summary = book.Summary,
+                    entryCount = book.EntryCount
+                },
+                count = entries.Count,
+                entries = entries.Select(e => new
+                {
+                    id = e.Id,
+                    bookId = e.BookId,
+                    taskLabel = e.TaskLabel,
+                    body = e.Body,
+                    tools = e.Tools,
+                    createdAt = e.CreatedAt
+                })
+            });
+        });
+
         app.MapGet("/research/papers/{id:long}", async (
             long id,
             IVictoriaResearchStore research,
@@ -1051,7 +1106,15 @@ internal static class WebApplicationExtensions
                 softCursorRestore = snap.SoftCursorRestore,
                 source = snap.Source,
                 recent,
-                note = "Last image Victoria actually captured (source=desktop|eyes|browser). Every capture is also written under galleryDir (temp ring buffer). Open diskPath / recent[].path on this machine."
+                eyesHasImage = snap.EyesHasImage,
+                eyesImagePath = "/desktop/view/eyes/image",
+                eyesDiskPath = snap.EyesImagePath,
+                eyesFormat = snap.EyesFormat,
+                eyesWidth = snap.EyesWidth,
+                eyesHeight = snap.EyesHeight,
+                eyesLastAction = snap.EyesLastAction,
+                eyesUpdatedAt = snap.EyesUpdatedAt,
+                note = "Last image Victoria actually captured (source=desktop|eyes|browser). eyes* is the last avatar eye frame and is not replaced by a later desktop or browser capture. Every capture is also written under galleryDir (temp ring buffer). Open diskPath / recent[].path on this machine."
             });
         });
 
@@ -1065,6 +1128,25 @@ internal static class WebApplicationExtensions
             var contentType = string.Equals(snap.Format, "png", StringComparison.OrdinalIgnoreCase)
                 ? "image/png"
                 : "image/bmp";
+            return Results.File(bytes, contentType);
+        });
+
+        // Last frame from Victoria's avatar eye camera. Independent of the latest desktop/browser still.
+        app.MapGet("/desktop/view/eyes/image", (IDesktopViewHub view) =>
+        {
+            var bytes = view.TryGetEyesImageBytes();
+            if (bytes is null || bytes.Length == 0)
+                return Results.NotFound();
+
+            var snap = view.GetSnapshot();
+            var ext = (snap.EyesFormat ?? "").Trim().ToLowerInvariant();
+            var contentType = ext switch
+            {
+                "png" => "image/png",
+                "jpg" or "jpeg" => "image/jpeg",
+                "webp" => "image/webp",
+                _ => "image/bmp"
+            };
             return Results.File(bytes, contentType);
         });
 

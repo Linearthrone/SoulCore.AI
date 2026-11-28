@@ -52,7 +52,7 @@ public sealed class ChatSendHandler
     private readonly VoiceCallHandler? _voiceCall;
     private readonly InferenceRuntimeSelection? _runtimeSelection;
     private readonly PrivateJournalKeeper? _journal;
-    private readonly IVictoriaResearchStore? _research;
+    private readonly IVictoriaProjectBookStore? _projectBooks;
     private readonly IFocusBoard? _focus;
     private readonly ILogger<ChatSendHandler> _logger;
 
@@ -81,7 +81,7 @@ public sealed class ChatSendHandler
         VoiceCallHandler? voiceCall = null,
         InferenceRuntimeSelection? runtimeSelection = null,
         PrivateJournalKeeper? journal = null,
-        IVictoriaResearchStore? research = null,
+        IVictoriaProjectBookStore? projectBooks = null,
         IFocusBoard? focus = null)
     {
         _inference = inference ?? throw new ArgumentNullException(nameof(inference));
@@ -108,7 +108,7 @@ public sealed class ChatSendHandler
         _voiceCall = voiceCall;
         _runtimeSelection = runtimeSelection;
         _journal = journal;
-        _research = research;
+        _projectBooks = projectBooks;
         _focus = focus;
     }
 
@@ -257,6 +257,8 @@ public sealed class ChatSendHandler
                     foreach (var name in passTools)
                         dispatchedToolNames.Add(name);
                     toolTrace.AddRange(passTrace);
+
+                    await RecordProjectWorkAsync(chatText, reply, passTools, workCt).ConfigureAwait(false);
 
                     var usedWorkTools = passTools.Any(WorkContinuation.IsWorkTool);
                     var keep = WorkContinuation.ShouldKeepGoing(chatText, reply, usedWorkTools);
@@ -779,15 +781,6 @@ public sealed class ChatSendHandler
             }
         }
 
-        var wrotePaper = toolTrace.Any(t =>
-            string.Equals(t.Name, "research_paper_write", StringComparison.Ordinal));
-        if (WorkReport.ShouldFile(replyText, wrotePaper, usedTools: toolTrace.Count > 0))
-        {
-            var filed = await FileLongWorkAsync(replyText, cancellationToken).ConfigureAwait(false);
-            if (!string.IsNullOrWhiteSpace(filed))
-                replyText = filed;
-        }
-
         AppendToolLoopTurn(historySessionId, text, toolTrace, replyText);
 
         return new ChatCompletionResult(replyText, provider);
@@ -890,48 +883,38 @@ public sealed class ChatSendHandler
     }
 
     /// <summary>
-    /// Puts a long work reply into the research library and returns the short chat text.
-    /// Returns null when filing is unavailable, so the original reply still goes to chat.
+    /// Copies a project-work pass into that work's book. The chat reply is left intact.
     /// </summary>
-    private async Task<string?> FileLongWorkAsync(string reply, CancellationToken cancellationToken)
+    private async Task RecordProjectWorkAsync(
+        string userText,
+        string reply,
+        IEnumerable<string> toolNames,
+        CancellationToken cancellationToken)
     {
-        if (_research is null)
-            return null;
+        if (_projectBooks is null)
+            return;
 
+        var names = toolNames as IReadOnlyCollection<string> ?? toolNames.ToList();
+        var usedWorkTools = names.Any(WorkContinuation.IsWorkTool);
+        var assignmentOpen = _assigned?.RunningId is > 0;
+        if (!ProjectBook.ShouldRecord(reply, ProjectBook.IsProjectWork(usedWorkTools, assignmentOpen)))
+            return;
+
+        var assignment = assignmentOpen ? _assigned?.Current?.Text : null;
+        var title = ProjectBook.TitleFor(assignment, userText);
+        var tools = string.Join(", ", names.Where(WorkContinuation.IsWorkTool).Distinct(StringComparer.Ordinal));
         try
         {
-            var subjects = await _research.ListSubjectsAsync(cancellationToken).ConfigureAwait(false);
-            var subject = subjects.Count > 0
-                ? subjects[0]
-                : await _research.OpenOrCreateSubjectAsync(
-                    "Project work",
-                    "Notes from desk work that were too long for chat.",
-                    cancellationToken).ConfigureAwait(false);
-
-            var title = WorkReport.TitleFrom(reply);
-            var lead = reply.Length > 400 ? reply[..400].TrimEnd() + "…" : reply.Trim();
-            var paper = await _research.UpsertPaperAsync(
-                    subject.Id,
-                    title,
-                    "review",
-                    lead,
-                    reply,
-                    null,
-                    "draft",
-                    paperId: null,
-                    cancellationToken)
+            var entry = await _projectBooks.AppendAsync(title, assignment, reply, tools, cancellationToken)
                 .ConfigureAwait(false);
-
             _logger.LogInformation(
-                "Filed long work reply as paper {PaperId} under subject {SubjectId}",
-                paper.Id,
-                subject.Id);
-            return WorkReport.ChatSummary(reply, subject.Title, title, paper.Id);
+                "Kept project-book entry {EntryId} under {Title}",
+                entry.Id,
+                title);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Could not file the long work reply; sending it in chat");
-            return null;
+            _logger.LogWarning(ex, "Could not keep the project-book entry; the chat reply is unchanged");
         }
     }
 

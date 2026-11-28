@@ -48,7 +48,7 @@ public partial class MainWindow
         if (_browserViewBusy) return;
         // PROP-22.6: Her screen lives in the VM drawer popup — nothing to poll while it is closed.
         if (_vmDrawer is not { IsVisible: true }) return;
-        // Skip Host poll while What she saw is showing (HWND embed stays attached).
+        // Skip Host poll while another drawer tab is showing (HWND embed stays attached).
         if (!IsHerScreenSideVisible())
             return;
 
@@ -67,23 +67,38 @@ public partial class MainWindow
         }
     }
 
+    private enum PresenceDrawerPane
+    {
+        HerScreen,
+        WhatSheSaw,
+        ThroughHerEyes
+    }
+
+    private PresenceDrawerPane _presencePane = PresenceDrawerPane.HerScreen;
+
     private void HerScreenHeader_Click(object? sender, RoutedEventArgs e) =>
-        ShowPresenceSide(herScreen: true);
+        ShowPresenceSide(PresenceDrawerPane.HerScreen);
 
     private void SightHeader_Click(object? sender, RoutedEventArgs e) =>
-        ShowPresenceSide(herScreen: false);
+        ShowPresenceSide(PresenceDrawerPane.WhatSheSaw);
+
+    private void EyesHeader_Click(object? sender, RoutedEventArgs e) =>
+        ShowPresenceSide(PresenceDrawerPane.ThroughHerEyes);
 
     private bool IsHerScreenSideVisible() =>
-        VictoriaBrowserPanel is null || VictoriaBrowserPanel.IsVisible;
+        _presencePane == PresenceDrawerPane.HerScreen;
 
-    private void ShowPresenceSide(bool herScreen)
+    private void ShowPresenceSide(PresenceDrawerPane pane)
     {
+        _presencePane = pane;
         if (VictoriaBrowserPanel is not null)
-            VictoriaBrowserPanel.IsVisible = herScreen;
+            VictoriaBrowserPanel.IsVisible = pane == PresenceDrawerPane.HerScreen;
         if (ScreenPanel is not null)
-            ScreenPanel.IsVisible = !herScreen;
+            ScreenPanel.IsVisible = pane == PresenceDrawerPane.WhatSheSaw;
+        if (EyesPanel is not null)
+            EyesPanel.IsVisible = pane == PresenceDrawerPane.ThroughHerEyes;
         SyncPresenceSideHeader();
-        if (herScreen)
+        if (pane == PresenceDrawerPane.HerScreen)
         {
             _ = RefreshVictoriaBrowserViewAsync();
             _victoriaBrowserEmbedHost?.SyncSizeToSlot();
@@ -93,13 +108,15 @@ public partial class MainWindow
         }
 
         HideHerScreenOverlay();
+        if (pane == PresenceDrawerPane.ThroughHerEyes)
+            _ = RefreshDesktopViewAsync();
     }
 
     private void SyncPresenceSideHeader()
     {
-        var her = IsHerScreenSideVisible();
-        SetSideTabSelected(HerScreenHeaderButton, her);
-        SetSideTabSelected(SightHeaderButton, !her);
+        SetSideTabSelected(HerScreenHeaderButton, _presencePane == PresenceDrawerPane.HerScreen);
+        SetSideTabSelected(SightHeaderButton, _presencePane == PresenceDrawerPane.WhatSheSaw);
+        SetSideTabSelected(EyesHeaderButton, _presencePane == PresenceDrawerPane.ThroughHerEyes);
     }
 
     private static void SetSideTabSelected(Button? button, bool selected)
@@ -591,7 +608,7 @@ public partial class MainWindow
     /// </summary>
     private async Task ReattachHerScreenAfterVmStartAsync()
     {
-        ShowPresenceSide(herScreen: true);
+        ShowPresenceSide(PresenceDrawerPane.HerScreen);
         _lastEmbedHwnd = 0;
         _lastEmbedMode = null;
         DestroyVictoriaBrowserEmbedHost();

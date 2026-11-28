@@ -38,6 +38,14 @@ public sealed class DesktopViewSnapshot
     public bool Reachable { get; init; }
     public string? Detail { get; init; }
     public byte[]? ImageBytes { get; init; }
+    /// <summary>Last avatar eye frame. Stays put when a later desktop or browser capture replaces <see cref="ImageBytes"/>.</summary>
+    public bool EyesHasImage { get; init; }
+    public int EyesWidth { get; init; }
+    public int EyesHeight { get; init; }
+    public string? EyesLastAction { get; init; }
+    public DateTimeOffset? EyesUpdatedAt { get; init; }
+    public string? EyesDiskPath { get; init; }
+    public byte[]? EyesImageBytes { get; init; }
 }
 
 /// <summary>Polls Host <c>GET /desktop/view</c> + image for Presence “Victoria's screen”.</summary>
@@ -61,11 +69,15 @@ public sealed class SoulCoreDesktopViewClient : IDisposable
     public static Uri ImageUri =>
         new($"http://{ConnectionDefaults.Host}:{ConnectionDefaults.Port}/desktop/view/image");
 
+    public static Uri EyesImageUri =>
+        new($"http://{ConnectionDefaults.Host}:{ConnectionDefaults.Port}/desktop/view/eyes/image");
+
     public static Uri GalleryImageUri(string fileName) =>
         new($"http://{ConnectionDefaults.Host}:{ConnectionDefaults.Port}/desktop/view/gallery/{Uri.EscapeDataString(fileName)}");
 
     public async Task<DesktopViewSnapshot> GetAsync(
         bool includeImage = true,
+        bool includeEyesImage = false,
         CancellationToken cancellationToken = default)
     {
         if (!ConnectionDefaults.IsLocalLoopback(ConnectionDefaults.Host))
@@ -101,6 +113,22 @@ public sealed class SoulCoreDesktopViewClient : IDisposable
                         .ConfigureAwait(false);
             }
 
+            byte[]? eyesBytes = null;
+            var latestIsEyes = string.Equals(dto?.Source, "eyes", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dto?.Source, "eye", StringComparison.OrdinalIgnoreCase);
+            if (includeEyesImage && dto is { EyesHasImage: true })
+            {
+                if (latestIsEyes && imageBytes is { Length: > 0 })
+                    eyesBytes = imageBytes;
+                else
+                {
+                    using var eyesResponse = await _http.GetAsync(EyesImageUri, cancellationToken).ConfigureAwait(false);
+                    if (eyesResponse.IsSuccessStatusCode)
+                        eyesBytes = await eyesResponse.Content.ReadAsByteArrayAsync(cancellationToken)
+                            .ConfigureAwait(false);
+                }
+            }
+
             var recent = (dto?.Recent ?? Array.Empty<GalleryDto>())
                 .Select(g => new DesktopViewGalleryItem
                 {
@@ -133,7 +161,14 @@ public sealed class SoulCoreDesktopViewClient : IDisposable
                 GalleryDir = dto?.GalleryDir,
                 Recent = recent,
                 ImageBytes = imageBytes,
-                Detail = dto?.Note
+                Detail = dto?.Note,
+                EyesHasImage = dto?.EyesHasImage == true && eyesBytes is { Length: > 0 },
+                EyesWidth = dto?.EyesWidth ?? 0,
+                EyesHeight = dto?.EyesHeight ?? 0,
+                EyesLastAction = dto?.EyesLastAction,
+                EyesUpdatedAt = dto?.EyesUpdatedAt,
+                EyesDiskPath = dto?.EyesDiskPath,
+                EyesImageBytes = eyesBytes
             };
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException)
@@ -210,6 +245,24 @@ public sealed class SoulCoreDesktopViewClient : IDisposable
 
         [JsonPropertyName("note")]
         public string? Note { get; set; }
+
+        [JsonPropertyName("eyesHasImage")]
+        public bool EyesHasImage { get; set; }
+
+        [JsonPropertyName("eyesWidth")]
+        public int EyesWidth { get; set; }
+
+        [JsonPropertyName("eyesHeight")]
+        public int EyesHeight { get; set; }
+
+        [JsonPropertyName("eyesLastAction")]
+        public string? EyesLastAction { get; set; }
+
+        [JsonPropertyName("eyesUpdatedAt")]
+        public DateTimeOffset? EyesUpdatedAt { get; set; }
+
+        [JsonPropertyName("eyesDiskPath")]
+        public string? EyesDiskPath { get; set; }
     }
 
     private sealed class GalleryDto

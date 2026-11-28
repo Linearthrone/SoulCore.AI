@@ -36,7 +36,8 @@ public sealed class SqliteMemorySession : IAsyncDisposable, IDisposable {
     ApplyIfMissing("013","SoulCore.Memory.Migrations.013_charter_four_books.sql");
     ApplyIfMissing("014","SoulCore.Memory.Migrations.014_growth_bond.sql");
     ApplyIfMissing("015","SoulCore.Memory.Migrations.015_victoria_activities_log.sql");
-    ApplyIfMissing("016","SoulCore.Memory.Migrations.016_operator_work_and_agenda.sql");}
+    ApplyIfMissing("016","SoulCore.Memory.Migrations.016_operator_work_and_agenda.sql");
+    ApplyIfMissing("017","SoulCore.Memory.Migrations.017_victoria_project_books.sql");}
   private void ApplyIfMissing(string v, params string[] scripts){ if(IsMigrationApplied(v))return; foreach(var s in scripts) ExecuteScript(ReadEmbedded(s)); _logger.LogInformation("Applied Memory migration {Version} to {DbPath}", v, DatabasePath);} 
   private bool IsMigrationApplied(string v){ try{ using var c=_connection.CreateCommand(); c.CommandText="SELECT 1 FROM schema_migrations WHERE version = $version LIMIT 1;"; c.Parameters.AddWithValue("$version", v); var r=c.ExecuteScalar(); return r is not null and not DBNull;} catch(SqliteException){return false;}}
   private void ExecuteScript(string sql){using var c=_connection.CreateCommand();c.CommandText=sql;c.ExecuteNonQuery();}

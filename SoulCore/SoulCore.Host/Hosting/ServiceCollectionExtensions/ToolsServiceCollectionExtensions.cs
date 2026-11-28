@@ -212,7 +212,45 @@ internal static class ToolsServiceCollectionExtensions
         services.AddSingleton<ITool, VsCodeOpenTool>();
         services.AddSingleton<ITool, ListDesktopWindowsTool>();
         services.AddSingleton<ITool, FocusDesktopWindowTool>();
+        services.AddHttpClient(ShadowDeskHttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(35);
+        });
+        services.AddSingleton<IShadowDeskClient>(sp => new ShadowDeskHttpClient(
+            sp.GetRequiredService<IHttpClientFactory>().CreateClient(ShadowDeskHttpClientName),
+            sp.GetRequiredService<IOptions<ShadowDeskOptions>>(),
+            sp.GetRequiredService<ILogger<ShadowDeskHttpClient>>()));
+        services.AddSingleton<ITool>(sp => new ShadowScreenshotTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>(),
+            sp.GetRequiredService<IDesktopViewHub>()));
+        services.AddSingleton<ITool>(sp => new ShadowListWindowsTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowFocusWindowTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowOpenEditorTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowClickTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowDragTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowScrollTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowTypeTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
+        services.AddSingleton<ITool>(sp => new ShadowKeyTool(
+            sp.GetRequiredService<IComputerControlGate>(),
+            sp.GetRequiredService<IShadowDeskClient>()));
     }
+
+    private const string ShadowDeskHttpClientName = "shadow-desk";
 
     private static void RegisterChiefArchitectTools(IServiceCollection services)
     {

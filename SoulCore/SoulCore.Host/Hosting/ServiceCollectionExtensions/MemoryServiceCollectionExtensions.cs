@@ -34,6 +34,8 @@ internal static class MemoryServiceCollectionExtensions
         services.AddSingleton<IVictoriaSopStore>(sp => sp.GetRequiredService<SqliteVictoriaSopRepository>());
         services.AddSingleton<SqliteVictoriaResearchRepository>();
         services.AddSingleton<IVictoriaResearchStore>(sp => sp.GetRequiredService<SqliteVictoriaResearchRepository>());
+        services.AddSingleton<SqliteVictoriaProjectBookRepository>();
+        services.AddSingleton<IVictoriaProjectBookStore>(sp => sp.GetRequiredService<SqliteVictoriaProjectBookRepository>());
         // PROP-18.6: activities log (Q1 residue); writers land in BED-18.7.
         services.AddSingleton<SqliteVictoriaActivitiesLogRepository>();
         services.AddSingleton<IVictoriaActivitiesLogStore>(sp =>

@@ -51,6 +51,7 @@ public partial class MainWindow
     // ── Her-screen shims (controls live in VmDrawerWindow) ───────────────────────────────────────
     internal Button HerScreenHeaderButton => _vmDrawer.HerScreenHeaderButton;
     internal Button SightHeaderButton => _vmDrawer.SightHeaderButton;
+    internal Button EyesHeaderButton => _vmDrawer.EyesHeaderButton;
     internal Border VictoriaBrowserCoordBadge => _vmDrawer.VictoriaBrowserCoordBadge;
     internal TextBlock VictoriaBrowserCoordText => _vmDrawer.VictoriaBrowserCoordText;
     internal Button VmPowerButton => _vmDrawer.VmPowerButton;
@@ -77,6 +78,10 @@ public partial class MainWindow
     internal TextBlock DesktopViewMetaText => _vmDrawer.DesktopViewMetaText;
     internal TextBlock DesktopViewPathText => _vmDrawer.DesktopViewPathText;
     internal StackPanel DesktopViewGalleryPanel => _vmDrawer.DesktopViewGalleryPanel;
+    internal Border EyesPanel => _vmDrawer.EyesPanel;
+    internal TextBlock EyesEmptyText => _vmDrawer.EyesEmptyText;
+    internal Image EyesImage => _vmDrawer.EyesImage;
+    internal TextBlock EyesStampText => _vmDrawer.EyesStampText;
 
     private void InitGlassShell()
     {
@@ -93,6 +98,7 @@ public partial class MainWindow
         };
         _vmDrawer.HerScreenHeaderButton.Click += HerScreenHeader_Click;
         _vmDrawer.SightHeaderButton.Click += SightHeader_Click;
+        _vmDrawer.EyesHeaderButton.Click += EyesHeader_Click;
         _vmDrawer.VmPowerButton.Click += VmPowerButton_Click;
         _vmDrawer.DesktopViewFolderButton.Click += DesktopViewOpenFolder_Click;
         _vmDrawer.VictoriaBrowserSurface.PointerMoved += VictoriaBrowserSurface_PointerMoved;
@@ -296,7 +302,7 @@ public partial class MainWindow
         Dispatcher.UIThread.Post(RepositionVmDrawer, DispatcherPriority.Loaded);
 
         ApplyVmPowerButton(_sandboxRunning == true, _vmPowerBusy);
-        ShowPresenceSide(herScreen: true);
+        ShowPresenceSide(PresenceDrawerPane.HerScreen);
         UpdateVmDrawerTabIcon();
     }
 

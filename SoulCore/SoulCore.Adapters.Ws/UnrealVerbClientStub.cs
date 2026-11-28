@@ -23,6 +23,7 @@ public sealed class UnrealVerbClientStub : IUnrealVerbClient, IUnrealEyeCaptureC
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<string, byte> _unsupportedLogged = new(StringComparer.Ordinal);
     private ClientWebSocket? _socket;
+    private bool _loggedDown;
 
     public UnrealVerbClientStub(
         IOptions<UnrealBridgeOptions> options,
@@ -62,15 +63,27 @@ public sealed class UnrealVerbClientStub : IUnrealVerbClient, IUnrealEyeCaptureC
             try
             {
                 await _socket.ConnectAsync(new Uri(TargetUrl), timeout.Token).ConfigureAwait(false);
+                _loggedDown = false;
                 _logger.LogInformation("Unreal WS connected: {Url}", TargetUrl);
             }
             catch (Exception ex) when (ex is WebSocketException or HttpRequestException
                 or OperationCanceledException or UriFormatException or InvalidOperationException)
             {
-                _logger.LogWarning(
-                    ex,
-                    "Unreal WS unavailable at {Url} — verbs will no-op until UE is up (Host continues)",
-                    TargetUrl);
+                if (_loggedDown)
+                {
+                    _logger.LogDebug(
+                        ex,
+                        "Unreal WS still unavailable at {Url}",
+                        TargetUrl);
+                }
+                else
+                {
+                    _loggedDown = true;
+                    _logger.LogWarning(
+                        ex,
+                        "Unreal WS unavailable at {Url} — verbs will no-op until UE is up (Host continues)",
+                        TargetUrl);
+                }
                 _socket.Dispose();
                 _socket = null;
             }

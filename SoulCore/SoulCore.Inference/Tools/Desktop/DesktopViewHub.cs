@@ -23,6 +23,9 @@ public interface IDesktopViewHub
     /// <summary>Copy of latest image bytes (null if none).</summary>
     byte[]? TryGetImageBytes();
 
+    /// <summary>Copy of the last avatar eye frame (null if she has not looked yet). Not replaced by desktop or browser captures.</summary>
+    byte[]? TryGetEyesImageBytes();
+
     /// <summary>Temp gallery root where every capture is written (BED-186).</summary>
     string GalleryDirectory { get; }
 
@@ -54,7 +57,14 @@ public sealed record DesktopViewSnapshot(
     bool SoftCursorRestore,
     string Source,
     string? GalleryDir = null,
-    IReadOnlyList<DesktopViewGalleryEntry>? Recent = null);
+    IReadOnlyList<DesktopViewGalleryEntry>? Recent = null,
+    bool EyesHasImage = false,
+    string? EyesImagePath = null,
+    string EyesFormat = "png",
+    int EyesWidth = 0,
+    int EyesHeight = 0,
+    string? EyesLastAction = null,
+    DateTimeOffset? EyesUpdatedAt = null);
 
 /// <summary>
 /// In-memory hub for the latest frame + ring-buffer gallery on disk for Presence.
@@ -89,6 +99,13 @@ public sealed class DesktopViewHub : IDesktopViewHub
     private string? _lastAction;
     private DateTimeOffset? _updatedAt;
     private string _source = SourceDesktop;
+    private byte[]? _eyesImageBytes;
+    private string? _eyesPath;
+    private string _eyesFormat = "png";
+    private int _eyesWidth;
+    private int _eyesHeight;
+    private string? _eyesLastAction;
+    private DateTimeOffset? _eyesUpdatedAt;
     private readonly Func<bool> _softCursor;
     private readonly string _galleryDir;
     private readonly List<DesktopViewGalleryEntry> _gallery = new();
@@ -149,6 +166,17 @@ public sealed class DesktopViewHub : IDesktopViewHub
             _source = src;
             _updatedAt = capturedAt;
             _lastAction = act;
+
+            if (src == SourceEyes)
+            {
+                _eyesImageBytes = imageBytes;
+                _eyesFormat = fmt;
+                _eyesWidth = width;
+                _eyesHeight = height;
+                _eyesPath = diskPath;
+                _eyesLastAction = act;
+                _eyesUpdatedAt = capturedAt;
+            }
 
             if (!string.IsNullOrWhiteSpace(galleryPath))
             {
@@ -217,7 +245,14 @@ public sealed class DesktopViewHub : IDesktopViewHub
                 SoftCursorRestore: _softCursor(),
                 Source: _source,
                 GalleryDir: _galleryDir,
-                Recent: _gallery.ToArray());
+                Recent: _gallery.ToArray(),
+                EyesHasImage: _eyesImageBytes is { Length: > 0 } || !string.IsNullOrWhiteSpace(_eyesPath),
+                EyesImagePath: _eyesPath,
+                EyesFormat: _eyesFormat,
+                EyesWidth: _eyesWidth,
+                EyesHeight: _eyesHeight,
+                EyesLastAction: _eyesLastAction,
+                EyesUpdatedAt: _eyesUpdatedAt);
         }
     }
 
@@ -233,6 +268,29 @@ public sealed class DesktopViewHub : IDesktopViewHub
                 {
                     _imageBytes = File.ReadAllBytes(_path);
                     return _imageBytes.ToArray();
+                }
+                catch
+                {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+    }
+
+    public byte[]? TryGetEyesImageBytes()
+    {
+        lock (_gate)
+        {
+            if (_eyesImageBytes is { Length: > 0 })
+                return _eyesImageBytes.ToArray();
+            if (!string.IsNullOrWhiteSpace(_eyesPath) && File.Exists(_eyesPath))
+            {
+                try
+                {
+                    _eyesImageBytes = File.ReadAllBytes(_eyesPath);
+                    return _eyesImageBytes.ToArray();
                 }
                 catch
                 {

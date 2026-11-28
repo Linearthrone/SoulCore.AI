@@ -40,6 +40,7 @@
     <EmbeddedResource Include="Migrations\015_victoria_activities_log.sql" LogicalName="SoulCore.Memory.Migrations.015_victoria_activities_log.sql" />
     <!-- PROP-22.1: operator work items + agenda (Presence glass shell). -->
     <EmbeddedResource Include="Migrations\016_operator_work_and_agenda.sql" LogicalName="SoulCore.Memory.Migrations.016_operator_work_and_agenda.sql" />
+    <EmbeddedResource Include="Migrations\017_victoria_project_books.sql" LogicalName="SoulCore.Memory.Migrations.017_victoria_project_books.sql" />
   </ItemGroup>
 
   <PropertyGroup>

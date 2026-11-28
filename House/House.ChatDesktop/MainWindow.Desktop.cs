@@ -21,8 +21,11 @@ public partial class MainWindow
         _desktopViewBusy = true;
         try
         {
-            var snap = await _desktopView.GetAsync(includeImage: true).ConfigureAwait(true);
+            var wantEyes = _presencePane == PresenceDrawerPane.ThroughHerEyes;
+            var snap = await _desktopView.GetAsync(includeImage: true, includeEyesImage: wantEyes).ConfigureAwait(true);
             ApplyDesktopView(snap);
+            if (wantEyes || !snap.Reachable)
+                ApplyEyesView(snap);
             await RefreshDesktopGalleryAsync(snap).ConfigureAwait(true);
         }
         finally
@@ -130,6 +133,64 @@ public partial class MainWindow
         }
 
         PositionDesktopCursor(DesktopViewSurface, DesktopViewCursorLayer, DesktopViewCursor);
+    }
+
+    private void ApplyEyesView(DesktopViewSnapshot snap)
+    {
+        if (EyesStampText is null)
+            return;
+
+        if (!snap.Reachable)
+        {
+            EyesStampText.Text = "Start SoulCore.Host to see her eyes.";
+            if (EyesImage is not null)
+            {
+                EyesImage.Source = null;
+                EyesImage.IsVisible = false;
+            }
+
+            if (EyesEmptyText is not null)
+                EyesEmptyText.IsVisible = true;
+            _lastEyesImageHash = null;
+            return;
+        }
+
+        if (snap.EyesImageBytes is not { Length: > 0 })
+        {
+            EyesStampText.Text = "No eye frame yet";
+            if (EyesEmptyText is not null)
+                EyesEmptyText.IsVisible = true;
+            if (EyesImage is not null)
+                EyesImage.IsVisible = false;
+            return;
+        }
+
+        var when = snap.EyesUpdatedAt?.ToLocalTime().ToString("MMM d · h:mm:ss tt") ?? "—";
+        var action = string.IsNullOrWhiteSpace(snap.EyesLastAction) ? "eye capture" : snap.EyesLastAction;
+        EyesStampText.Text = $"{when} · {snap.EyesWidth}×{snap.EyesHeight} · {action}";
+
+        var hash = $"{snap.EyesImageBytes.Length}:{snap.EyesUpdatedAt:O}:{snap.EyesWidth}x{snap.EyesHeight}";
+        if (string.Equals(hash, _lastEyesImageHash, StringComparison.Ordinal))
+            return;
+
+        _lastEyesImageHash = hash;
+        try
+        {
+            using var ms = new MemoryStream(snap.EyesImageBytes);
+            var bmp = new Bitmap(ms);
+            if (EyesImage is not null)
+            {
+                EyesImage.Source = bmp;
+                EyesImage.IsVisible = true;
+            }
+
+            if (EyesEmptyText is not null)
+                EyesEmptyText.IsVisible = false;
+        }
+        catch (Exception ex)
+        {
+            EyesStampText.Text = $"Image decode failed: {ex.Message}";
+        }
     }
 
     private void ShowDesktopBitmap(byte[] imageBytes)

@@ -17,11 +17,13 @@
   <Border BorderBrush="#566170" BorderThickness="1.5" Background="#0A0D11" Padding="8"
           BoxShadow="0 12 36 0 #99000000">
     <Grid RowDefinitions="Auto,*">
-      <!-- Her screen | What she saw | last click coords | Start/Stop -->
-      <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,*,Auto" Margin="0,0,0,6">
+      <!-- Her screen | What she saw | Through her eyes | last click coords | Start/Stop -->
+      <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,*,Auto" Margin="0,0,0,6">
         <Button x:Name="HerScreenHeaderButton" Classes="side-tab selected" Content="Her screen"/>
         <Button x:Name="SightHeaderButton" Grid.Column="1" Classes="side-tab" Content="What she saw"/>
-        <Border x:Name="VictoriaBrowserCoordBadge" Grid.Column="2" IsVisible="False"
+        <Button x:Name="EyesHeaderButton" Grid.Column="2" Classes="side-tab" Content="Through her eyes"
+                ToolTip.Tip="Last frame from her avatar's eyes"/>
+        <Border x:Name="VictoriaBrowserCoordBadge" Grid.Column="3" IsVisible="False"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 Margin="8,0" Padding="8,4" CornerRadius="6"
                 Background="#CC0A0A0A" BorderBrush="#FFFF2D55" BorderThickness="1"
@@ -33,7 +35,7 @@
                      TextWrapping="Wrap"
                      Text="click (0, 0)"/>
         </Border>
-        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <Button x:Name="VmPowerButton"
                   Classes="chrome"
                   Content="Start"
@@ -125,6 +127,26 @@
                 <StackPanel x:Name="DesktopViewGalleryPanel" Orientation="Horizontal"/>
               </StackPanel>
             </DockPanel>
+          </Grid>
+        </Border>
+
+        <!-- Through her eyes: last avatar eye frame, kept after later desktop captures. -->
+        <Border x:Name="EyesPanel" Background="Transparent" Padding="0" IsVisible="False">
+          <Grid RowDefinitions="Auto,*,Auto">
+            <TextBlock Text="Last look through her avatar" FontSize="11"
+                       Foreground="{DynamicResource MutedBrush}" Margin="0,0,0,6"/>
+            <Border Grid.Row="1" Classes="carbon inset" ClipToBounds="True" MinHeight="90">
+              <Grid>
+                <TextBlock x:Name="EyesEmptyText"
+                           Text="She has not looked through her eyes yet"
+                           Foreground="{DynamicResource MutedBrush}" FontSize="11" TextWrapping="Wrap"
+                           Margin="10" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                <Image x:Name="EyesImage" Stretch="Uniform" IsVisible="False"/>
+              </Grid>
+            </Border>
+            <TextBlock x:Name="EyesStampText" Grid.Row="2" Margin="0,6,0,0"
+                       FontSize="11" Foreground="{DynamicResource MutedBrush}"
+                       Text="—"/>
           </Grid>
         </Border>
       </Grid>

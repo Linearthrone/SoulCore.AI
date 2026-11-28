@@ -81,6 +81,14 @@ builder.Services.Configure<SafetyOptions>(
     builder.Configuration.GetSection(SafetyOptions.SectionName));
 builder.Services.Configure<ToolsOptions>(
     builder.Configuration.GetSection(ToolsOptions.SectionName));
+builder.Services.Configure<ShadowDeskOptions>(
+    builder.Configuration.GetSection(ShadowDeskOptions.SectionName));
+builder.Services.PostConfigure<ShadowDeskOptions>(opts =>
+{
+    var token = Environment.GetEnvironmentVariable(SecretNames.ShadowDeskToken);
+    if (!string.IsNullOrWhiteSpace(token))
+        opts.Token = token.Trim();
+});
 builder.Services.Configure<EmailOptions>(
     builder.Configuration.GetSection(EmailOptions.SectionName));
 
@@ -204,7 +212,8 @@ static int ReportSecretsPresence()
         SecretNames.HuggingFaceToken,
         SecretNames.CompanionApiToken,
         SecretNames.OllamaApiKey,
-        SecretNames.VboxGuestPass
+        SecretNames.VboxGuestPass,
+        SecretNames.ShadowDeskToken
     };
 
     // Load .env the same way Host startup does so this report matches live auth.

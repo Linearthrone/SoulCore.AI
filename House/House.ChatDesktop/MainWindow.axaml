@@ -241,6 +241,20 @@
             </Grid>
           </Border>
 
+          <Border x:Name="ProjectScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+            <Grid RowDefinitions="Auto,*">
+              <DockPanel Margin="0,0,0,8">
+                <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
+                        ToolTip.Tip="Back">
+                  <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource IconBack}"
+                        Fill="{Binding $parent[Button].Foreground}"/>
+                </Button>
+                <TextBlock Text="Project books" Classes="screen-title" Margin="10,0,0,0" VerticalAlignment="Center"/>
+              </DockPanel>
+              <views:ProjectBookView x:Name="ProjectPane" Grid.Row="1"/>
+            </Grid>
+          </Border>
+
           <!-- Bond: counters, pending band-cross, soak, ledger (+ the rest of the identity read-out) -->
           <Border x:Name="BondScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
@@ -899,9 +913,10 @@
                   <Button Classes="nav-tile" Content="Journal" Tag="journal" Click="DrawerNav_Click" Margin="0,0,4,4"/>
                   <Button Classes="nav-tile" Content="Activities" Tag="activities" Click="DrawerNav_Click" Margin="4,0,0,4"/>
                   <Button Classes="nav-tile" Content="Research" Tag="research" Click="DrawerNav_Click" Margin="0,0,4,4"/>
-                  <Button Classes="nav-tile" Content="Bond" Tag="bond" Click="DrawerNav_Click" Margin="4,0,0,4"/>
-                  <Button Classes="nav-tile" Content="Tasks" Tag="tasks" Click="DrawerNav_Click" Margin="0,0,4,0"/>
-                  <Button Classes="nav-tile" Content="Calendar" Tag="calendar" Click="DrawerNav_Click" Margin="4,0,0,0"/>
+                  <Button Classes="nav-tile" Content="Projects" Tag="projects" Click="DrawerNav_Click" Margin="4,0,0,4"/>
+                  <Button Classes="nav-tile" Content="Bond" Tag="bond" Click="DrawerNav_Click" Margin="0,0,4,4"/>
+                  <Button Classes="nav-tile" Content="Tasks" Tag="tasks" Click="DrawerNav_Click" Margin="4,0,0,4"/>
+                  <Button Classes="nav-tile" Content="Calendar" Tag="calendar" Click="DrawerNav_Click" Margin="0,4,4,0"/>
                 </UniformGrid>
                 <!-- Compat shim: BandDoingText was the old activity band line. -->
                 <TextBlock x:Name="BandDoingText" IsVisible="False"/>

@@ -97,6 +97,7 @@ internal static class CompanionServiceCollectionExtensions
             services.AddSingleton<IUnrealVerbClient>(sp => sp.GetRequiredService<UnrealVerbClientStub>());
             services.AddSingleton<IUnrealEyeCaptureClient>(sp => sp.GetRequiredService<UnrealVerbClientStub>());
             services.AddSingleton<IUnrealCallCameraClient>(sp => sp.GetRequiredService<UnrealVerbClientStub>());
+            services.AddHostedService<UnrealBridgeRecheckService>();
         }
         else
         {
