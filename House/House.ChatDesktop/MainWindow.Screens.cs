@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -30,6 +31,9 @@ public partial class MainWindow
 
     private readonly SoulCoreInferenceProfilesClient _inferenceProfiles = new();
     private Screen _screen = Screen.Chat;
+    private ContentProjectorWindow? _projector;
+    private int _projectorGuard;
+    private readonly Dictionary<Control, Control> _projectorSlots = new();
     private IdentitySettingsSnapshot? _lastIdentity;
     private ActivityLogRow? _lastActivityRow;
     private bool _portraitBusy;
@@ -52,15 +56,70 @@ public partial class MainWindow
             _ => throw new ArgumentOutOfRangeException(nameof(screen), screen, null)
         };
 
+    private static bool IsProjected(Screen screen) => screen switch
+    {
+        Screen.Journal or Screen.Activities or Screen.Research or Screen.Project
+            or Screen.Bond or Screen.Tasks or Screen.WorkForm or Screen.Calendar => true,
+        Screen.Chat or Screen.Settings or Screen.Advanced or Screen.Log => false,
+        _ => throw new ArgumentOutOfRangeException(nameof(screen), screen, null)
+    };
+
+    private static string TitleFor(Screen screen) => screen switch
+    {
+        Screen.Journal => "Her journal",
+        Screen.Activities => "Activities",
+        Screen.Research => "Research",
+        Screen.Project => "Project books",
+        Screen.Bond => "Bond",
+        Screen.Tasks => "Tasks",
+        Screen.WorkForm => "New",
+        Screen.Calendar => "Calendar",
+        Screen.Chat => "Chat",
+        Screen.Settings => "Settings",
+        Screen.Advanced => "Advanced",
+        Screen.Log => "Log",
+        _ => throw new ArgumentOutOfRangeException(nameof(screen), screen, null)
+    };
+
     private void ShowScreen(Screen screen)
     {
-        foreach (var s in Enum.GetValues<Screen>())
-            ScreenRoot(s).IsVisible = s == screen;
-
-        _screen = screen;
         CloseVictoriaDrawer();
         ClosePortraitCard();
 
+        if (IsProjected(screen))
+        {
+            SetSlabVisibility(Screen.Chat);
+            _screen = screen;
+            MountProjected(screen);
+        }
+        else
+        {
+            CloseContentProjector();
+            SetSlabVisibility(screen);
+            _screen = screen;
+        }
+
+        ActivateScreen(screen);
+    }
+
+    private void SetSlabVisibility(Screen slabScreen)
+    {
+        foreach (var s in Enum.GetValues<Screen>())
+        {
+            var root = ScreenRoot(s);
+            if (IsProjected(s))
+            {
+                if (root.Parent is null || ReferenceEquals(root.Parent, ContentHost))
+                    root.IsVisible = false;
+                continue;
+            }
+
+            root.IsVisible = s == slabScreen;
+        }
+    }
+
+    private void ActivateScreen(Screen screen)
+    {
         switch (screen)
         {
             case Screen.Chat:
@@ -102,6 +161,136 @@ public partial class MainWindow
             default:
                 throw new ArgumentOutOfRangeException(nameof(screen), screen, null);
         }
+    }
+
+    private void MountProjected(Screen screen)
+    {
+        var win = EnsureProjector();
+        var root = ScreenRoot(screen);
+        if (!ReferenceEquals(root.Parent, win.ScreenHost))
+        {
+            ParkSlabSlot(root);
+            win.ScreenHost.Children.Add(root);
+        }
+
+        foreach (var child in win.ScreenHost.Children.OfType<Control>())
+            child.IsVisible = ReferenceEquals(child, root);
+
+        root.IsVisible = true;
+        win.SetScreenTitle(TitleFor(screen));
+        if (!win.IsVisible)
+        {
+            PlaceProjector(win);
+            win.Show();
+        }
+
+        win.Activate();
+    }
+
+    private ContentProjectorWindow EnsureProjector()
+    {
+        if (_projector is { } existing)
+            return existing;
+
+        var win = new ContentProjectorWindow();
+        win.Dismissed += OnProjectorDismissed;
+        win.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_projector, win))
+                _projector = null;
+        };
+        _projector = win;
+        return win;
+    }
+
+    private void OnProjectorDismissed(object? sender, EventArgs e)
+    {
+        RestoreProjectedScreens();
+        if (_projectorGuard > 0 || !IsProjected(_screen))
+            return;
+
+        SetSlabVisibility(Screen.Chat);
+        _screen = Screen.Chat;
+        ScrollTranscriptToEnd();
+    }
+
+    private void CloseContentProjector()
+    {
+        if (_projector is not { } win)
+            return;
+
+        _projectorGuard++;
+        try
+        {
+            RestoreProjectedScreens();
+            if (win.IsVisible)
+                win.Close();
+        }
+        finally
+        {
+            _projectorGuard--;
+        }
+    }
+
+    private void ParkSlabSlot(Control root)
+    {
+        if (root.Parent is not Panel parent)
+            return;
+
+        var index = parent.Children.IndexOf(root);
+        if (index < 0)
+            return;
+
+        parent.Children.RemoveAt(index);
+        var slot = new Border { IsVisible = false, IsHitTestVisible = false };
+        parent.Children.Insert(index, slot);
+        _projectorSlots[root] = slot;
+    }
+
+    private void RestoreProjectedScreens()
+    {
+        if (_projector is not { } win)
+            return;
+
+        foreach (var child in win.ScreenHost.Children.OfType<Control>().ToList())
+        {
+            win.ScreenHost.Children.Remove(child);
+            child.IsVisible = false;
+            if (_projectorSlots.TryGetValue(child, out var slot) && slot.Parent is Panel parent)
+            {
+                var index = parent.Children.IndexOf(slot);
+                parent.Children.Remove(slot);
+                if (index >= 0 && index <= parent.Children.Count)
+                    parent.Children.Insert(index, child);
+                else
+                    parent.Children.Add(child);
+                _projectorSlots.Remove(child);
+            }
+            else if (child.Parent is null)
+            {
+                ContentHost.Children.Add(child);
+            }
+        }
+    }
+
+    private void PlaceProjector(Window win)
+    {
+        var scaling = RenderScaling <= 0 ? 1 : RenderScaling;
+        var widthPx = Math.Max(1, (int)Math.Round(win.Width * scaling));
+        var heightPx = Math.Max(1, (int)Math.Round(win.Height * scaling));
+        var ownerWidthPx = Math.Max(1, (int)Math.Round(Bounds.Width * scaling));
+        var ownerHeightPx = Math.Max(1, (int)Math.Round(Bounds.Height * scaling));
+        var minWidthPx = Math.Max(1, (int)Math.Round(win.MinWidth * scaling));
+        var area = (Screens?.ScreenFromWindow(this) ?? Screens?.Primary)?.WorkingArea
+                   ?? new PixelRect(0, 0, 1920, 1080);
+        var plan = ContentProjectorPlacement.Arrange(
+            Position, ownerWidthPx, ownerHeightPx, widthPx, heightPx, area, minWidthPx);
+
+        win.Width = Math.Max(win.MinWidth, plan.ProjectorWidthPx / scaling);
+        win.Height = Math.Max(win.MinHeight, plan.ProjectorHeightPx / scaling);
+        win.Position = plan.ProjectorPosition;
+        if (plan.SlabPosition is { } slab)
+            Position = slab;
     }
 
     private static Screen ParseScreenTag(string? tag) =>

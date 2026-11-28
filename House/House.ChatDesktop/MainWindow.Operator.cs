@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -225,7 +226,6 @@ public partial class MainWindow
         };
 
         var stack = new StackPanel { Spacing = 4 };
-        stack.Children.Add(header);
 
         if (items.Count == 0)
         {
@@ -275,7 +275,23 @@ public partial class MainWindow
             stack.Children.Add(row);
         }
 
-        var card = new Border { Child = stack };
+        var scroller = new ScrollViewer
+        {
+            Content = stack,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
+        };
+        var body = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(header, Dock.Top);
+        body.Children.Add(header);
+        body.Children.Add(scroller);
+
+        var card = new Border
+        {
+            Child = body,
+            Margin = new Thickness(3),
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
         card.Classes.Add("card");
         return card;
     }

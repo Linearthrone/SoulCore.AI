@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="House.ChatDesktop.ContentProjectorWindow"
+        Title="House Victoria"
+        Width="1180" Height="780"
+        MinWidth="920" MinHeight="600"
+        Background="Transparent"
+        Foreground="{DynamicResource TextBrush}"
+        TransparencyLevelHint="Transparent,AcrylicBlur,Blur,None"
+        SystemDecorations="None"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaChromeHints="NoChrome"
+        ExtendClientAreaTitleBarHeightHint="-1"
+        WindowStartupLocation="Manual"
+        CanResize="True"
+        Icon="/Assets/soulcore.ico">
+  <Border Classes="shell-bevel" Margin="4">
+    <Border Classes="shell">
+      <Grid>
+        <Border Classes="shell-inner"/>
+        <Grid RowDefinitions="Auto,*">
+          <Border x:Name="TitleDragRegion" Padding="16,12,10,8" Background="Transparent"
+                  PointerPressed="TitleDragRegion_PointerPressed"
+                  DoubleTapped="TitleDragRegion_DoubleTapped">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <TextBlock Text="Victoria" FontWeight="SemiBold" FontSize="13" VerticalAlignment="Center"
+                         Foreground="{DynamicResource AccentBrush}"/>
+              <TextBlock x:Name="ScreenTitleText" Grid.Column="1" Margin="12,0,0,0"
+                         FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                         Text=""/>
+              <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
+                <Button Classes="window-chrome" Content="─" Click="Minimize_Click" ToolTip.Tip="Minimize"/>
+                <Button x:Name="MaximizeButton" Classes="window-chrome" Content="□" Click="Maximize_Click"
+                        ToolTip.Tip="Maximize"/>
+                <Button Classes="window-chrome close" Content="✕" Click="Close_Click" ToolTip.Tip="Close"/>
+              </StackPanel>
+            </Grid>
+          </Border>
+          <Grid x:Name="Host" Grid.Row="1" Margin="10,0,10,12"/>
+        </Grid>
+        <Border Classes="shell-rim" Margin="0"/>
+        <Border x:Name="ResizeWest" Width="5" HorizontalAlignment="Left" Margin="0,40" Background="Transparent"
+                Cursor="SizeWestEast" PointerPressed="ResizeEdge_PointerPressed" Tag="West"/>
+        <Border x:Name="ResizeEast" Width="5" HorizontalAlignment="Right" Margin="0,40" Background="Transparent"
+                Cursor="SizeWestEast" PointerPressed="ResizeEdge_PointerPressed" Tag="East"/>
+        <Border x:Name="ResizeNorth" Height="5" VerticalAlignment="Top" Margin="40,0" Background="Transparent"
+                Cursor="SizeNorthSouth" PointerPressed="ResizeEdge_PointerPressed" Tag="North"/>
+        <Border x:Name="ResizeSouth" Height="5" VerticalAlignment="Bottom" Margin="40,0" Background="Transparent"
+                Cursor="SizeNorthSouth" PointerPressed="ResizeEdge_PointerPressed" Tag="South"/>
+        <Border x:Name="ResizeNorthWest" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="Transparent" Cursor="TopLeftCorner" PointerPressed="ResizeEdge_PointerPressed" Tag="NorthWest"/>
+        <Border x:Name="ResizeNorthEast" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Background="Transparent" Cursor="TopRightCorner" PointerPressed="ResizeEdge_PointerPressed" Tag="NorthEast"/>
+        <Border x:Name="ResizeSouthWest" Width="14" Height="14" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Background="Transparent" Cursor="BottomLeftCorner" PointerPressed="ResizeEdge_PointerPressed" Tag="SouthWest"/>
+        <Border x:Name="ResizeSouthEast" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Background="Transparent" Cursor="BottomRightCorner" PointerPressed="ResizeEdge_PointerPressed" Tag="SouthEast"/>
+      </Grid>
+    </Border>
+  </Border>
+</Window>

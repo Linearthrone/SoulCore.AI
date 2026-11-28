@@ -48,11 +48,32 @@ public partial class MainWindow
         Title = $"House Victoria — Presence {presence}";
     }
 
-    private async void UpdateCheck_Click(object? sender, RoutedEventArgs e) =>
-        await RefreshUpdateStatusAsync(showToastIfAvailable: true, fromButton: true);
+    private async void UpdateCheck_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await RefreshUpdateStatusAsync(showToastIfAvailable: true, fromButton: true);
+        }
+        catch (Exception ex)
+        {
+            _updateBusy = false;
+            SetUpdateUiBusy(false, $"Update check failed: {ex.Message}");
+        }
+    }
 
-    private async void UpdateNow_Click(object? sender, RoutedEventArgs e) =>
-        await RunFullUpdatePipelineAsync();
+    private async void UpdateNow_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            await RunFullUpdatePipelineAsync();
+        }
+        catch (Exception ex)
+        {
+            _updateBusy = false;
+            SetUpdateUiBusy(false, $"Update failed: {ex.Message}");
+            ShowUpdateToast($"Update failed: {ex.Message}", showAction: false);
+        }
+    }
 
     private async void RestartStack_Click(object? sender, RoutedEventArgs e) =>
         await RunRestartStackAsync();
@@ -109,11 +130,13 @@ public partial class MainWindow
             SetUpdateUiBusy(true, fromButton ? "Checking for updates…" : null));
         try
         {
-            var git = await _stack.GetGitStatusAsync().ConfigureAwait(false);
+            using var gitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            var git = await _stack.GetGitStatusAsync(gitTimeout.Token).ConfigureAwait(false);
+            var gitDetail = DescribeGitStatus(git);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (UpdateGitStatusBox is not null)
-                    UpdateGitStatusBox.Text = git.Ok ? git.Detail : git.Detail;
+                    UpdateGitStatusBox.Text = gitDetail;
             });
 
             var health = await _health.ProbeAsync().ConfigureAwait(false);
@@ -123,6 +146,12 @@ public partial class MainWindow
             var result = await _updates.CheckAsync().ConfigureAwait(false);
             await Dispatcher.UIThread.InvokeAsync(() =>
                 ApplyUpdateCheckResult(result, showToastIfAvailable, fromButton));
+        }
+        catch (Exception ex)
+        {
+            SetUpdateStatus($"Update check failed: {ex.Message}");
+            if (fromButton)
+                ShowUpdateToast($"Update check failed: {ex.Message}", showAction: false);
         }
         finally
         {
@@ -182,31 +211,33 @@ public partial class MainWindow
             }
 
             SetUpdateStatus("Checking git…");
-            var git = await _stack.GetGitStatusAsync().ConfigureAwait(false);
+            using var gitTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            var git = await _stack.GetGitStatusAsync(gitTimeout.Token).ConfigureAwait(false);
+            var gitDetail = DescribeGitStatus(git);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (UpdateGitStatusBox is not null)
-                    UpdateGitStatusBox.Text = git.Detail;
+                    UpdateGitStatusBox.Text = gitDetail;
             });
 
             if (!git.Ok)
             {
-                SetUpdateStatus(git.Detail);
-                ShowUpdateToast(git.Detail, showAction: false);
+                SetUpdateStatus(gitDetail);
+                ShowUpdateToast(gitDetail, showAction: false);
                 return;
             }
 
             var skipPull = false;
             if (git.Behind > 0)
             {
-                var pullOk = await ConfirmYesNoAsync(
+                var pullOk = await ConfirmOnUiAsync(
                     $"Checkout is behind upstream by {git.Behind} commit(s).\n\nPull with git pull --ff-only?",
                     "Update — git pull").ConfigureAwait(true);
                 if (!pullOk)
                 {
                     if (git.Dirty)
                     {
-                        var skip = await ConfirmYesNoAsync(
+                        var skip = await ConfirmOnUiAsync(
                             "Pull skipped. Working tree is dirty — continue Host rebuild from disk without pulling?",
                             "Update — skip pull").ConfigureAwait(true);
                         if (!skip)
@@ -219,7 +250,7 @@ public partial class MainWindow
                     }
                     else
                     {
-                        var skip = await ConfirmYesNoAsync(
+                        var skip = await ConfirmOnUiAsync(
                             "Pull skipped. Continue Host rebuild from current disk state?",
                             "Update — skip pull").ConfigureAwait(true);
                         if (!skip)
@@ -242,7 +273,7 @@ public partial class MainWindow
                     var pull = await _stack.PullAsync().ConfigureAwait(false);
                     if (!pull.Ok)
                     {
-                        var continueAnyway = await ConfirmYesNoAsync(
+                        var continueAnyway = await ConfirmOnUiAsync(
                             $"Pull failed (no force / no hard reset):\n{pull.Detail}\n\n" +
                             "Skip pull and continue Host rebuild from disk?",
                             "Update — pull failed").ConfigureAwait(true);
@@ -286,7 +317,7 @@ public partial class MainWindow
 
             if (presence.Status == PresenceUpdateCheckResult.Kind.Available && presence.Update is not null)
             {
-                var apply = await ConfirmYesNoAsync(
+                var apply = await ConfirmOnUiAsync(
                     $"{presence.Message}\n\nDownload & restart Presence now? (Host update already finished.)",
                     "Update — Presence").ConfigureAwait(true);
                 if (apply)
@@ -319,6 +350,11 @@ public partial class MainWindow
             SetUpdateStatus(done);
             ShowUpdateToast(done, showAction: presence.Status == PresenceUpdateCheckResult.Kind.Available);
         }
+        catch (Exception ex)
+        {
+            SetUpdateStatus($"Update failed: {ex.Message}");
+            ShowUpdateToast($"Update failed: {ex.Message}", showAction: false);
+        }
         finally
         {
             _updateBusy = false;
@@ -331,7 +367,7 @@ public partial class MainWindow
         if (_updateBusy || _stackRestartBusy)
             return;
 
-        var ok = await ConfirmYesNoAsync(
+        var ok = await ConfirmOnUiAsync(
             "This will stop Presence and bring the full stack back up (ALLSTOP → ALLSTART).\n\nContinue?",
             "Restart stack").ConfigureAwait(true);
         if (!ok)
@@ -400,6 +436,12 @@ public partial class MainWindow
 
     private void ShowUpdateToast(string message, bool showAction)
     {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => ShowUpdateToast(message, showAction));
+            return;
+        }
+
         if (UpdateToastBar is null || UpdateToastText is null)
             return;
         UpdateToastText.Text = message;
@@ -410,8 +452,25 @@ public partial class MainWindow
 
     private void SetUpdateStatus(string message)
     {
+        // Git/Host work resumes off the UI thread (ConfigureAwait(false)).
+        // Writing the label from there throws and async void kills Presence.
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => SetUpdateStatus(message));
+            return;
+        }
+
         if (UpdateStatusText is not null)
             UpdateStatusText.Text = message;
+    }
+
+    private static string DescribeGitStatus(LocalStackGitStatus git)
+    {
+        if (git.Ok)
+            return git.Detail;
+        if (git.Detail.Contains("cancelled", StringComparison.OrdinalIgnoreCase))
+            return "Git status timed out. Fetch took too long — check the network, then try again.";
+        return git.Detail;
     }
 
     private void SetUpdateUiBusy(bool busy, string? status)
@@ -440,6 +499,20 @@ public partial class MainWindow
             UpdateApplyButton.IsEnabled = false;
         if (status is not null)
             SetUpdateStatus(status);
+    }
+
+    private async Task<bool> ConfirmOnUiAsync(string message, string caption)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            return await ConfirmYesNoAsync(message, caption).ConfigureAwait(true);
+
+        return await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (!OperatingSystem.IsWindows())
+                return false;
+            const uint flags = 0x00000004 | 0x00000020 | 0x00040000;
+            return MessageBoxW(IntPtr.Zero, message, caption, flags) == 6;
+        });
     }
 
     private static Task<bool> ConfirmYesNoAsync(string message, string caption)

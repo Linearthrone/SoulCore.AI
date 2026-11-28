@@ -266,7 +266,8 @@
                 </Button>
                 <TextBlock Text="Bond" Classes="screen-title" Margin="10,0,0,0" VerticalAlignment="Center"/>
               </DockPanel>
-              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <Grid Grid.Row="1" ColumnDefinitions="*,16,*">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="4" Margin="0,0,6,0">
                   <TextBlock Text="Bond counters" Classes="section"/>
                   <TextBlock x:Name="IdentityBondCountersText" TextWrapping="Wrap" FontSize="12"
@@ -293,6 +294,10 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
+                </StackPanel>
+                </ScrollViewer>
+                <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="4" Margin="0,0,6,0">
                   <TextBlock Text="Soak" Classes="section"/>
                   <TextBlock x:Name="IdentitySoakText" TextWrapping="Wrap" FontSize="12" Text="Loading soak…"/>
                   <TextBlock Text="Growth ledger" Classes="section"/>
@@ -327,7 +332,8 @@
                     <TextBox x:Name="IdentityCharterBox"/>
                   </StackPanel>
                 </StackPanel>
-              </ScrollViewer>
+                </ScrollViewer>
+              </Grid>
             </Grid>
           </Border>
 
@@ -344,7 +350,8 @@
                         Click="WorkCreateNew_Click"/>
                 <TextBlock Text="Tasks" Classes="screen-title" Margin="10,0,0,0" VerticalAlignment="Center"/>
               </DockPanel>
-              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <Grid Grid.Row="1" ColumnDefinitions="*,14,*">
+              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="4" Margin="0,0,6,0">
                   <DockPanel>
                     <Button DockPanel.Dock="Right" Classes="chrome" Content="Refresh" Click="WorkRefresh_Click"/>
@@ -365,7 +372,7 @@
                               <TextBlock Text="{Binding MetaLine}" FontSize="10"
                                          Foreground="{DynamicResource MutedBrush}" TextWrapping="Wrap"/>
                               <TextBlock Text="{Binding Description}" FontSize="11" TextWrapping="Wrap"
-                                         Foreground="{DynamicResource MutedBrush}" MaxHeight="52"/>
+                                         Foreground="{DynamicResource MutedBrush}"/>
                             </StackPanel>
                             <Button Grid.Column="1" Classes="chrome" Content="Delete" VerticalAlignment="Top"
                                     Click="WorkDelete_Click" ToolTip.Tip="Remove this item."/>
@@ -374,8 +381,11 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-
-                  <DockPanel Margin="0,12,0,0">
+                </StackPanel>
+              </ScrollViewer>
+              <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Spacing="4" Margin="0,0,6,0">
+                  <DockPanel>
                     <Button DockPanel.Dock="Right" Classes="chrome" Content="Add" Click="BandTaskAdd_Click"
                             ToolTip.Tip="Add a task to her ledger (starts as todo)."/>
                     <TextBlock Text="Hers" Classes="section" Margin="0,4,0,4"/>
@@ -402,6 +412,7 @@
                   </ItemsControl>
                 </StackPanel>
               </ScrollViewer>
+              </Grid>
             </Grid>
           </Border>
 
@@ -419,34 +430,38 @@
                 <TextBlock Text="New" Classes="screen-title" Margin="10,0,0,0" VerticalAlignment="Center"/>
               </DockPanel>
               <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Spacing="4" Margin="0,0,6,0">
-                  <TextBlock Text="Title" Classes="section" Margin="0,0,0,2"/>
-                  <TextBox x:Name="WorkTitleBox" Classes="input" MaxLength="200" Padding="10,8"/>
-                  <TextBlock Text="Description" Classes="section"/>
-                  <TextBox x:Name="WorkDescriptionBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
-                           MinHeight="60" MaxHeight="120" Padding="10,8"/>
-                  <TextBlock Text="Details" Classes="section"/>
-                  <TextBox x:Name="WorkDetailsBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
-                           MinHeight="60" MaxHeight="120" Padding="10,8"/>
-                  <TextBlock Text="Deadline (optional)" Classes="section"/>
-                  <Grid ColumnDefinitions="*,8,90">
-                    <CalendarDatePicker x:Name="WorkDeadlineDate" HorizontalAlignment="Stretch"/>
-                    <TextBox x:Name="WorkDeadlineTime" Grid.Column="2" Classes="input" Text="17:00"
-                             Watermark="HH:mm" Padding="8,8"/>
-                  </Grid>
-                  <TextBlock Text="Priority (1–5)" Classes="section"/>
-                  <NumericUpDown x:Name="WorkPriorityBox" Minimum="1" Maximum="5" Value="3" Increment="1"
-                                 FormatString="0" HorizontalAlignment="Left" Width="140"/>
-                  <CheckBox x:Name="WorkNoCheckinCheck" Content="No check-in (start to finish)" Margin="0,8,0,0"/>
-                  <CheckBox x:Name="WorkNeedsPermsCheck" Content="Needs extra permissions"/>
-                  <CheckBox x:Name="WorkOutsideCollabCheck" Content="Outside collaboration"/>
-                  <TextBlock Text="Phase checkpoints — project only (one per line)" Classes="section"/>
-                  <TextBox x:Name="WorkPhasesBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
-                           MinHeight="60" MaxHeight="120" Padding="10,8"/>
-                  <TextBlock Text="Deliverables — project only (one per line)" Classes="section"/>
-                  <TextBox x:Name="WorkDeliverablesBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
-                           MinHeight="60" MaxHeight="120" Padding="10,8"/>
-                </StackPanel>
+                <Grid ColumnDefinitions="*,20,*" Margin="0,0,6,0">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="Title" Classes="section" Margin="0,0,0,2"/>
+                    <TextBox x:Name="WorkTitleBox" Classes="input" MaxLength="200" Padding="10,8"/>
+                    <TextBlock Text="Description" Classes="section"/>
+                    <TextBox x:Name="WorkDescriptionBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="120" Padding="10,8"/>
+                    <TextBlock Text="Details" Classes="section"/>
+                    <TextBox x:Name="WorkDetailsBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="120" Padding="10,8"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Spacing="4">
+                    <TextBlock Text="Deadline (optional)" Classes="section" Margin="0,0,0,2"/>
+                    <Grid ColumnDefinitions="*,8,90">
+                      <CalendarDatePicker x:Name="WorkDeadlineDate" HorizontalAlignment="Stretch"/>
+                      <TextBox x:Name="WorkDeadlineTime" Grid.Column="2" Classes="input" Text="17:00"
+                               Watermark="HH:mm" Padding="8,8"/>
+                    </Grid>
+                    <TextBlock Text="Priority (1–5)" Classes="section"/>
+                    <NumericUpDown x:Name="WorkPriorityBox" Minimum="1" Maximum="5" Value="3" Increment="1"
+                                   FormatString="0" HorizontalAlignment="Left" Width="140"/>
+                    <CheckBox x:Name="WorkNoCheckinCheck" Content="No check-in (start to finish)" Margin="0,8,0,0"/>
+                    <CheckBox x:Name="WorkNeedsPermsCheck" Content="Needs extra permissions"/>
+                    <CheckBox x:Name="WorkOutsideCollabCheck" Content="Outside collaboration"/>
+                    <TextBlock Text="Phase checkpoints — project only (one per line)" Classes="section"/>
+                    <TextBox x:Name="WorkPhasesBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="90" Padding="10,8"/>
+                    <TextBlock Text="Deliverables — project only (one per line)" Classes="section"/>
+                    <TextBox x:Name="WorkDeliverablesBox" Classes="input" AcceptsReturn="True" TextWrapping="Wrap"
+                             MinHeight="90" Padding="10,8"/>
+                  </StackPanel>
+                </Grid>
               </ScrollViewer>
               <StackPanel Grid.Row="2" Spacing="6" Margin="0,8,0,0">
                 <TextBlock x:Name="WorkFormStatusText" Classes="muted" Text=""/>
@@ -460,7 +475,7 @@
 
           <!-- Calendar: Mon–Sun week -->
           <Border x:Name="CalendarScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
-            <Grid RowDefinitions="Auto,*,Auto">
+            <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
                         ToolTip.Tip="Back">
@@ -473,25 +488,26 @@
                   <TextBlock x:Name="CalendarWeekText" Classes="muted" Text=""/>
                 </StackPanel>
               </DockPanel>
-              <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel x:Name="CalendarDaysPanel" Spacing="6" Margin="0,0,6,0"/>
-              </ScrollViewer>
-              <Border Grid.Row="2" Classes="card" Margin="0,8,0,0">
-                <StackPanel Spacing="6">
-                  <TextBlock Text="Add reminder" Classes="section" Margin="0"/>
-                  <TextBox x:Name="AgendaTitleBox" Classes="input" Watermark="Title" MaxLength="200" Padding="10,8"/>
-                  <Grid ColumnDefinitions="*,8,90">
-                    <ComboBox x:Name="AgendaWeekdayCombo" HorizontalAlignment="Stretch"/>
-                    <TextBox x:Name="AgendaTimeBox" Grid.Column="2" Classes="input" Text="09:00" Watermark="HH:mm"
-                             Padding="8,8"/>
-                  </Grid>
-                  <TextBox x:Name="AgendaNotesBox" Classes="input" Watermark="Notes (optional)" Padding="10,8"/>
-                  <DockPanel>
-                    <Button DockPanel.Dock="Right" Classes="primary" Content="Add" Click="AgendaAdd_Click"/>
-                    <TextBlock x:Name="CalendarStatusText" Classes="muted" Text="" VerticalAlignment="Center"/>
-                  </DockPanel>
-                </StackPanel>
-              </Border>
+              <Grid Grid.Row="1" ColumnDefinitions="*,16,300">
+                <UniformGrid x:Name="CalendarDaysPanel" Columns="7"/>
+                <Border Grid.Column="2" Classes="card">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="Add reminder" Classes="section" Margin="0"/>
+                    <TextBox x:Name="AgendaTitleBox" Classes="input" Watermark="Title" MaxLength="200" Padding="10,8"/>
+                    <Grid ColumnDefinitions="*,8,90">
+                      <ComboBox x:Name="AgendaWeekdayCombo" HorizontalAlignment="Stretch"/>
+                      <TextBox x:Name="AgendaTimeBox" Grid.Column="2" Classes="input" Text="09:00" Watermark="HH:mm"
+                               Padding="8,8"/>
+                    </Grid>
+                    <TextBox x:Name="AgendaNotesBox" Classes="input" Watermark="Notes (optional)" Padding="10,8"
+                             AcceptsReturn="True" TextWrapping="Wrap" MinHeight="72"/>
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Classes="primary" Content="Add" Click="AgendaAdd_Click"/>
+                      <TextBlock x:Name="CalendarStatusText" Classes="muted" Text="" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </StackPanel>
+                </Border>
+              </Grid>
             </Grid>
           </Border>
 
