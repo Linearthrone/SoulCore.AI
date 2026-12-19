@@ -33,7 +33,6 @@ public partial class MainWindow
     private Screen _screen = Screen.Chat;
     private ContentProjectorWindow? _projector;
     private int _projectorGuard;
-    private readonly Dictionary<Control, Control> _projectorSlots = new();
     private IdentitySettingsSnapshot? _lastIdentity;
     private ActivityLogRow? _lastActivityRow;
     private bool _portraitBusy;
@@ -109,8 +108,7 @@ public partial class MainWindow
             var root = ScreenRoot(s);
             if (IsProjected(s))
             {
-                if (root.Parent is null || ReferenceEquals(root.Parent, ContentHost))
-                    root.IsVisible = false;
+                root.IsVisible = false;
                 continue;
             }
 
@@ -166,17 +164,13 @@ public partial class MainWindow
     private void MountProjected(Screen screen)
     {
         var win = EnsureProjector();
-        var root = ScreenRoot(screen);
-        if (!ReferenceEquals(root.Parent, win.ScreenHost))
+        foreach (var projected in Enum.GetValues<Screen>())
         {
-            ParkSlabSlot(root);
-            win.ScreenHost.Children.Add(root);
+            if (!IsProjected(projected))
+                continue;
+            ScreenRoot(projected).IsVisible = projected == screen;
         }
 
-        foreach (var child in win.ScreenHost.Children.OfType<Control>())
-            child.IsVisible = ReferenceEquals(child, root);
-
-        root.IsVisible = true;
         win.SetScreenTitle(TitleFor(screen));
         if (!win.IsVisible)
         {
@@ -193,6 +187,7 @@ public partial class MainWindow
             return existing;
 
         var win = new ContentProjectorWindow();
+        win.AttachOwner(this);
         win.Dismissed += OnProjectorDismissed;
         win.Closed += (_, _) =>
         {
@@ -205,7 +200,7 @@ public partial class MainWindow
 
     private void OnProjectorDismissed(object? sender, EventArgs e)
     {
-        RestoreProjectedScreens();
+        _projector?.HideProjectedScreens();
         if (_projectorGuard > 0 || !IsProjected(_screen))
             return;
 
@@ -214,7 +209,7 @@ public partial class MainWindow
         ScrollTranscriptToEnd();
     }
 
-    private void CloseContentProjector()
+    private void CloseContentProjector(bool forceClose = false)
     {
         if (_projector is not { } win)
             return;
@@ -222,54 +217,13 @@ public partial class MainWindow
         _projectorGuard++;
         try
         {
-            RestoreProjectedScreens();
-            if (win.IsVisible)
-                win.Close();
+            win.HideProjected();
+            if (forceClose)
+                win.ForceClose();
         }
         finally
         {
             _projectorGuard--;
-        }
-    }
-
-    private void ParkSlabSlot(Control root)
-    {
-        if (root.Parent is not Panel parent)
-            return;
-
-        var index = parent.Children.IndexOf(root);
-        if (index < 0)
-            return;
-
-        parent.Children.RemoveAt(index);
-        var slot = new Border { IsVisible = false, IsHitTestVisible = false };
-        parent.Children.Insert(index, slot);
-        _projectorSlots[root] = slot;
-    }
-
-    private void RestoreProjectedScreens()
-    {
-        if (_projector is not { } win)
-            return;
-
-        foreach (var child in win.ScreenHost.Children.OfType<Control>().ToList())
-        {
-            win.ScreenHost.Children.Remove(child);
-            child.IsVisible = false;
-            if (_projectorSlots.TryGetValue(child, out var slot) && slot.Parent is Panel parent)
-            {
-                var index = parent.Children.IndexOf(slot);
-                parent.Children.Remove(slot);
-                if (index >= 0 && index <= parent.Children.Count)
-                    parent.Children.Insert(index, child);
-                else
-                    parent.Children.Add(child);
-                _projectorSlots.Remove(child);
-            }
-            else if (child.Parent is null)
-            {
-                ContentHost.Children.Add(child);
-            }
         }
     }
 
@@ -308,7 +262,7 @@ public partial class MainWindow
             _ => Screen.Chat
         };
 
-    private void Back_Click(object? sender, RoutedEventArgs e) =>
+    internal void Back_Click(object? sender, RoutedEventArgs e) =>
         ShowScreen(ParseScreenTag((sender as Control)?.Tag as string));
 
     private void Settings_Click(object? sender, RoutedEventArgs e) =>

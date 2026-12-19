@@ -98,6 +98,8 @@ public partial class MainWindow : Window
     {
         PresenceStartupLog.Write("MainWindow ctor begin");
         InitializeComponent();
+        // Reading screens are constructed on the projector, not this window.
+        EnsureProjector();
         ChatInput.AddHandler(InputElement.KeyDownEvent, ChatInput_KeyDown, RoutingStrategies.Tunnel);
         PresenceStartupLog.Write("InitializeComponent done");
         TranscriptList.ItemsSource = _messages;
@@ -164,7 +166,7 @@ public partial class MainWindow : Window
         // destroyed while the VM process kept "running" (JPEG forever, no HerScreenInput).
         Closing += (_, _) =>
         {
-            try { CloseContentProjector(); } catch { /* ignore */ }
+            try { CloseContentProjector(forceClose: true); } catch { /* ignore */ }
             try { PersistPresenceSeenAt(); } catch { /* ignore */ }
             try { _browserViewTimer.Stop(); } catch { /* ignore */ }
             try { DestroyVictoriaBrowserEmbedHost(); } catch { /* ignore */ }
@@ -352,7 +354,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void IdentityPendingConfirm_Click(object? sender, RoutedEventArgs e)
+    internal async void IdentityPendingConfirm_Click(object? sender, RoutedEventArgs e)
     {
         if (_identityPendingBusy)
             return;
@@ -376,7 +378,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void IdentityPendingDismiss_Click(object? sender, RoutedEventArgs e)
+    internal async void IdentityPendingDismiss_Click(object? sender, RoutedEventArgs e)
     {
         if (_identityPendingBusy)
             return;

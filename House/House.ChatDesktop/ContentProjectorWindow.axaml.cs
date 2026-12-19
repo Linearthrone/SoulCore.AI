@@ -34,6 +34,14 @@ public partial class ContentProjectorWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        if (!_allowClose)
+        {
+            e.Cancel = true;
+            Hide();
+            Dismissed?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
         Dismissed?.Invoke(this, EventArgs.Empty);
         base.OnClosing(e);
     }
