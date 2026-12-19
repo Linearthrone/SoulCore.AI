@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -282,15 +283,21 @@ public class DaybookTapeTests
             var activities = new SqliteVictoriaActivitiesLogRepository(session);
             var memory = new SqliteEpisodicMemoryRepository(session);
 
+            var utcNow = DateTimeOffset.UtcNow;
+            var journalAt = utcNow.AddHours(-2).UtcDateTime.ToString(
+                "yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+            var activityAt = utcNow.AddHours(-1).UtcDateTime.ToString(
+                "yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+
             await journals.WriteEntryAsync(
                 "thoughts",
                 "Chronology should feel lived, not invented.",
-                occurredAt: "2026-11-19T10:00:00.000Z");
+                occurredAt: journalAt);
             await activities.AppendAsync(
                 "journal",
                 "thoughts",
                 "Wrote two sentences about lived chronology.",
-                occurredAt: "2026-11-19T10:05:00.000Z");
+                occurredAt: activityAt);
             await memory.WriteEpisodicAsync(
                 "Kayleigh asked about the daybook bridge.",
                 "chat");
