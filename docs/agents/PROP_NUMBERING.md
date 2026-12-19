@@ -4,9 +4,9 @@ id: PROP-NUMBERING
 updated: 2026-12-19
 owner: TINA / TT-01
 next_prop_n: 23
-next_task_id: 224
+next_task_id: 228
 highest_prop_n: 22
-highest_task_id: 223
+highest_task_id: 227
 ---
 
 # Ticket numbering registry (TINA + TT-01)
@@ -19,9 +19,9 @@ Reconciled against disk on **2026-12-19**:
 | --- | --- | --- |
 | Next free PROP `N` | **23** | Use for the next new proposal / intake |
 | Highest PROP `N` on disk | **22** | `PROP-22-*` |
-| Next free TASK id | **224** | Use for the next non-PROP `TASK-{date}-{ID}` |
-| Highest TASK id on disk | **223** | `TASK-20261117-223-…` in `docs/archive/` |
-| Active files in `docs/agents/tasks/` | **0** | Stale queue archived 2026-12-19 |
+| Next free TASK id | **228** | Use for the next non-PROP `TASK-{date}-{ID}` |
+| Highest TASK id on disk | **227** | `TASK-20261219-227-…` |
+| Active files in `docs/agents/tasks/` | **0** | TASK-225/226/227 archived 2026-12-19 |
 
 ## Shared read path (both seats)
 
@@ -120,14 +120,18 @@ Do not allocate PROP-12 or PROP-14 again. Next new root is **23**.
 **Report-only splits (PROP-7…11).** No `PROP-7.1`…`PROP-11.1` ticket files exist. Each shipped off its proposal + intake and filed a Pass report. Do not file these as missing paperwork.
 
 Next free `N`: **23**.  
-Next free TASK id: **224**.
+Next free TASK id: **228**.
+
+**Reserved:** TASK-224 is claimed by open PR #181 (`TASK-20261219-224-PM01-to-BED01.md` on `cursor/sixlabors-env-license-c897`). Do not reuse 224 on `main`.
 
 ## Open items still represented in `docs/agents/tasks/`
 
-None. On **2026-12-19** the stale active queue was archived: 113 task files and 190 report files moved to `docs/archive/tasks/` and `docs/archive/reports/`.
+None. TASK-225 / 226 / 227 archived 2026-12-19 after QA Pass and SLOP clean.
+
+On **2026-12-19** the stale active queue was archived: 113 task files and 190 report files moved to `docs/archive/tasks/` and `docs/archive/reports/`. TASK-224 lives on open PR #181.
 
 PROP-3 remains parked as a proposal only (`docs/archive/proposals/victoria-link-messenger-product.md`). It has no active ticket. On **2026-12-19**, leftover proposals and `assets/` were moved from `docs/agents/unexecuted_proposals/` to `docs/archive/proposals/`. The live folder keeps `victoria-mind-path.md` (PROP-20) and `README.md`.
 
 ## Archive lag
 
-A Pass/Shipped PROP can still have files in `docs/agents/tasks/`. That does **not** mean the PROP number is free, and it does **not** change `next_prop_n`. Archive the ticket+report pair when closing the chain. After the 2026-12-19 sweep, `docs/agents/tasks/` and `docs/agents/reports/` are empty.
+A Pass/Shipped PROP can still have files in `docs/agents/tasks/`. That does **not** mean the PROP number is free, and it does **not** change `next_prop_n`. Archive the ticket+report pair when closing the chain. After TASK-225/226/227 archive, `docs/agents/tasks/` and `docs/agents/reports/` are empty. TASK-224 remains on open PR #181.

@@ -14,7 +14,7 @@ public class SoulLoopScaffoldSingleFlightTests
     [Fact]
     public async Task TickAsync_OverlappingCallers_OnlyOneExecutesBody()
     {
-        var emotion = new DelayedEmotionStub(delayMs: 200);
+        var emotion = new GatedEmotionStub();
         var memory = new CountingMemoryStub();
         var hub = new PresenceWsHub(NullLogger<PresenceWsHub>.Instance);
         var options = Options.Create(new SoulLoopOptions
@@ -33,10 +33,12 @@ public class SoulLoopScaffoldSingleFlightTests
             NullLogger<SoulLoopScaffold>.Instance);
 
         var first = loop.TickAsync();
-        await Task.Delay(25);
+        await emotion.Entered.WaitAsync(TimeSpan.FromSeconds(5));
         var second = loop.TickAsync();
+        await second.WaitAsync(TimeSpan.FromSeconds(5));
+        emotion.Release();
 
-        await Task.WhenAll(first, second);
+        await first.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(1, emotion.GetCallCount);
         Assert.Equal(1, memory.RecallCallCount);
@@ -98,6 +100,40 @@ public class SoulLoopScaffoldSingleFlightTests
 
         await loop.TickAsync();
         Assert.NotNull(loop.LastWant);
+    }
+
+    private sealed class GatedEmotionStub : IEmotionState
+    {
+        private int _getCallCount;
+        private readonly TaskCompletionSource _entered =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int GetCallCount => _getCallCount;
+
+        public Task Entered => _entered.Task;
+
+        public void Release() => _release.TrySetResult();
+
+        public async Task<IReadOnlyDictionary<string, double>> GetAsync(CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _getCallCount);
+            _entered.TrySetResult();
+            await _release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+            return new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["valence"] = 0.1,
+                ["arousal"] = 0.2,
+                ["dominance"] = 0.4
+            };
+        }
+
+        public Task SetAsync(IReadOnlyDictionary<string, double> components, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task<long> GetRevisionAsync(CancellationToken cancellationToken = default)
+            => Task.FromResult(0L);
     }
 
     private sealed class DelayedEmotionStub : IEmotionState
