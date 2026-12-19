@@ -272,6 +272,41 @@ if (-not $ForceRebuild -and -not $RestartHost -and (Test-PortListening -LocalPor
     throw "Port ${BindAddress}:${Port} is in use by PID $($listeners -join ',') and it is not this checkout's Host. Not killing it."
 }
 
+# Load SOULCORE_* and Six Labors license keys from SoulCore/.env before build
+# and Start-Process. Never log values. .env overwrites stale Process/User-inherited
+# tokens so companion auth and Release license match the file operator edits.
+$EnvFile = Join-Path $SoulCoreRoot ".env"
+if (-not (Test-Path -LiteralPath $EnvFile)) {
+    $repoEnv = Join-Path (Split-Path -Parent $SoulCoreRoot) ".env"
+    if (Test-Path -LiteralPath $repoEnv) { $EnvFile = $repoEnv }
+}
+$loadedCount = 0
+if (Test-Path -LiteralPath $EnvFile) {
+    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding utf8) {
+        $trimmed = $line.Trim()
+        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
+        if ($trimmed.StartsWith("#")) { continue }
+        $eq = $trimmed.IndexOf("=")
+        if ($eq -lt 1) { continue }
+        $key = $trimmed.Substring(0, $eq).Trim()
+        if (($key -notlike "SOULCORE_*") -and ($key -ne "SIXLABORS_LICENSE_KEY") -and ($key -ne "SOULCORE_SIXLABORS_LICENSE_KEY")) { continue }
+        $value = $trimmed.Substring($eq + 1).Trim()
+        if (
+            ($value.StartsWith('"') -and $value.EndsWith('"')) -or
+            ($value.StartsWith("'") -and $value.EndsWith("'"))
+        ) {
+            if ($value.Length -ge 2) {
+                $value = $value.Substring(1, $value.Length - 2)
+            }
+        }
+        Set-Item -Path "Env:$key" -Value $value
+        $loadedCount++
+    }
+    Write-Host "loaded/overwrote $loadedCount env keys from .env (file wins over stale shell env)"
+} else {
+    Write-Host ".env not found at $EnvFile (skipping SOULCORE_* load)"
+}
+
 $dll = Join-Path $SoulCoreRoot "SoulCore.Host\bin\${Configuration}\net8.0\SoulCore.Host.dll"
 # -RestartHost alone used to reuse a stale DLL (no embedPane / wrong BrowserBackend).
 # Always rebuild when restarting or when the DLL is missing.
@@ -299,41 +334,6 @@ if (-not (Test-Path -LiteralPath $dll)) {
 # Ensure Host config uses loopback (env overrides; Host also refuses non-loopback).
 $env:Host__BindAddress = $BindAddress
 $env:Host__Port = "$Port"
-
-# Load SOULCORE_* from SoulCore/.env into process env before Start-Process
-# (child inherits). Never log values. .env overwrites stale Process/User-inherited
-# tokens so companion auth matches the file operator edits (PROP-1.2 401 footgun).
-$EnvFile = Join-Path $SoulCoreRoot ".env"
-if (-not (Test-Path -LiteralPath $EnvFile)) {
-    $repoEnv = Join-Path (Split-Path -Parent $SoulCoreRoot) ".env"
-    if (Test-Path -LiteralPath $repoEnv) { $EnvFile = $repoEnv }
-}
-$loadedCount = 0
-if (Test-Path -LiteralPath $EnvFile) {
-    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding utf8) {
-        $trimmed = $line.Trim()
-        if ([string]::IsNullOrWhiteSpace($trimmed)) { continue }
-        if ($trimmed.StartsWith("#")) { continue }
-        $eq = $trimmed.IndexOf("=")
-        if ($eq -lt 1) { continue }
-        $key = $trimmed.Substring(0, $eq).Trim()
-        if ($key -notlike "SOULCORE_*") { continue }
-        $value = $trimmed.Substring($eq + 1).Trim()
-        if (
-            ($value.StartsWith('"') -and $value.EndsWith('"')) -or
-            ($value.StartsWith("'") -and $value.EndsWith("'"))
-        ) {
-            if ($value.Length -ge 2) {
-                $value = $value.Substring(1, $value.Length - 2)
-            }
-        }
-        Set-Item -Path "Env:$key" -Value $value
-        $loadedCount++
-    }
-    Write-Host "loaded/overwrote $loadedCount SOULCORE_* keys from .env (file wins over stale shell env)"
-} else {
-    Write-Host ".env not found at $EnvFile (skipping SOULCORE_* load)"
-}
 
 $vboxPass = [Environment]::GetEnvironmentVariable("SOULCORE_VBOX_GUEST_PASS", "Process")
 $vboxUser = [Environment]::GetEnvironmentVariable("SOULCORE_VBOX_GUEST_USER", "Process")

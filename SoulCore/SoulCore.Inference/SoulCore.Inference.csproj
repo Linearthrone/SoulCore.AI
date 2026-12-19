@@ -16,7 +16,7 @@
     <PackageReference Include="Microsoft.Extensions.Options" Version="8.0.2" />
     <PackageReference Include="MailKit" Version="4.16.0" />
     <PackageReference Include="Microsoft.Playwright" Version="1.49.0" />
-    <!-- ImageSharp 3.2+ hard-fails Release without a license (Debug warns only). Wire via Directory.Build.props: env SixLaborsLicenseKey / SIXLABORS_LICENSE_KEY or gitignored sixlabors.lic. -->
+    <!-- ImageSharp 3.2+ hard-fails Release without a license (Debug warns only). Directory.Build.targets prefers SIXLABORS_LICENSE_KEY in gitignored SoulCore/.env, then process env, then a gitignored sixlabors.lic. -->
     <PackageReference Include="SixLabors.ImageSharp" Version="3.2.0" />
   </ItemGroup>
 

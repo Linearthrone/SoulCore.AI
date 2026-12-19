@@ -21,7 +21,7 @@ Reconciled against disk on **2026-12-19**:
 | Highest PROP `N` on disk | **22** | `PROP-22-*` |
 | Next free TASK id | **228** | Use for the next non-PROP `TASK-{date}-{ID}` |
 | Highest TASK id on disk | **227** | `TASK-20261219-227-…` |
-| Active files in `docs/agents/tasks/` | **0** | TASK-225/226/227 archived 2026-12-19 |
+| Active files in `docs/agents/tasks/` | **1** | TASK-224 Six Labors license wiring (this PR) |
 
 ## Shared read path (both seats)
 
@@ -122,16 +122,18 @@ Do not allocate PROP-12 or PROP-14 again. Next new root is **23**.
 Next free `N`: **23**.  
 Next free TASK id: **228**.
 
-**Reserved:** TASK-224 is claimed by open PR #181 (`TASK-20261219-224-PM01-to-BED01.md` on `cursor/sixlabors-env-license-c897`). Do not reuse 224 on `main`.
-
 ## Open items still represented in `docs/agents/tasks/`
 
-None. TASK-225 / 226 / 227 archived 2026-12-19 after QA Pass and SLOP clean.
+| Item | Owner | What is left |
+| --- | --- | --- |
+| **TASK-224** | BED-01 | Load Six Labors Release license from gitignored `SoulCore/.env` / CI secret. Do not reopen archived PROPs. |
 
-On **2026-12-19** the stale active queue was archived: 113 task files and 190 report files moved to `docs/archive/tasks/` and `docs/archive/reports/`. TASK-224 lives on open PR #181.
+TASK-225 / 226 / 227 archived 2026-12-19 after QA Pass and SLOP clean.
+
+On **2026-12-19** the stale active queue was archived: 113 task files and 190 report files moved to `docs/archive/tasks/` and `docs/archive/reports/`. TASK-224 is the current active ticket on this PR.
 
 PROP-3 remains parked as a proposal only (`docs/archive/proposals/victoria-link-messenger-product.md`). It has no active ticket. On **2026-12-19**, leftover proposals and `assets/` were moved from `docs/agents/unexecuted_proposals/` to `docs/archive/proposals/`. The live folder keeps `victoria-mind-path.md` (PROP-20) and `README.md`.
 
 ## Archive lag
 
-A Pass/Shipped PROP can still have files in `docs/agents/tasks/`. That does **not** mean the PROP number is free, and it does **not** change `next_prop_n`. Archive the ticket+report pair when closing the chain. After TASK-225/226/227 archive, `docs/agents/tasks/` and `docs/agents/reports/` are empty. TASK-224 remains on open PR #181.
+A Pass/Shipped PROP can still have files in `docs/agents/tasks/`. That does **not** mean the PROP number is free, and it does **not** change `next_prop_n`. Archive the ticket+report pair when closing the chain. TASK-224 remains active until PR #181 lands. TASK-225/226/227 are archived.

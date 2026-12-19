@@ -91,9 +91,12 @@ Leave that WSL window open. Machine shows as **`home-pc`** in
 - Live `.env` stays on the Windows tree; don’t commit secrets from the WSL clone.
 - Prefer `powershell.exe -File …\ws-companion-auth-probe.ps1` (Windows) over curling
   loopback from inside WSL.
-- **ImageSharp Release license:** Host/Inference Release builds need `SixLaborsLicenseKey` or
-  `SIXLABORS_LICENSE_KEY` in the environment, or a gitignored `sixlabors.lic` at repo root /
-  `SoulCore/` (see `Directory.Build.props`). Debug builds warn only and continue.
+- **ImageSharp Release license:** Host/Inference Release builds need the full Six Labors
+  license string in gitignored `SoulCore/.env` as `SIXLABORS_LICENSE_KEY` (complete
+  `sixlabors.lic` contents, not only the `Key=` field). `Directory.Build.targets` prefers
+  that `.env` value over process env, then falls back to a gitignored `sixlabors.lic`
+  at repo root / `SoulCore/` during `dotnet build`. Debug builds warn only and continue.
+  CI uses the GitHub Actions secret `SIXLABORS_LICENSE_KEY`.
 
 ## Tablet (Termux) — no My Machines worker (for now)
 

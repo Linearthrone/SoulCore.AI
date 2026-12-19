@@ -7,6 +7,8 @@ on:
     paths:
       - "SoulCore/**"
       - "House/**"
+      - "Directory.Build.props"
+      - "Directory.Build.targets"
       - ".github/workflows/dotnet-ci.yml"
   push:
     branches:
@@ -14,6 +16,8 @@ on:
     paths:
       - "SoulCore/**"
       - "House/**"
+      - "Directory.Build.props"
+      - "Directory.Build.targets"
       - ".github/workflows/dotnet-ci.yml"
   workflow_dispatch:
 
@@ -39,10 +43,26 @@ jobs:
       - name: Restore
         run: dotnet restore SoulCore/SoulCore.sln
 
+      - name: Install Six Labors license
+        env:
+          SIXLABORS_LICENSE_KEY: ${{ secrets.SIXLABORS_LICENSE_KEY }}
+        run: |
+          if [ -z "${SIXLABORS_LICENSE_KEY}" ]; then
+            echo "Missing GitHub Actions secret SIXLABORS_LICENSE_KEY."
+            echo "Set it to the full contents of sixlabors.lic (not only the Key field)."
+            exit 1
+          fi
+          printf '%s' "${SIXLABORS_LICENSE_KEY}" > sixlabors.lic
+          echo "Six Labors license file installed for Release build (value not logged)."
+
       - name: Build
+        env:
+          SIXLABORS_LICENSE_KEY: ${{ secrets.SIXLABORS_LICENSE_KEY }}
         run: dotnet build SoulCore/SoulCore.sln -c Release --no-restore --nologo
 
       - name: Test
+        env:
+          SIXLABORS_LICENSE_KEY: ${{ secrets.SIXLABORS_LICENSE_KEY }}
         run: >
           dotnet test SoulCore/SoulCore.sln
           -c Release
