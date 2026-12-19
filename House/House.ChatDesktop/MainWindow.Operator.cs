@@ -45,13 +45,13 @@ public partial class MainWindow
                 : $"{fetch.Items.Count} open";
     }
 
-    private async void WorkRefresh_Click(object? sender, RoutedEventArgs e)
+    internal async void WorkRefresh_Click(object? sender, RoutedEventArgs e)
     {
         await RefreshOperatorWorkAsync().ConfigureAwait(true);
         await RefreshBandTasksAsync().ConfigureAwait(true);
     }
 
-    private async void WorkDelete_Click(object? sender, RoutedEventArgs e)
+    internal async void WorkDelete_Click(object? sender, RoutedEventArgs e)
     {
         if ((sender as Control)?.DataContext is not OperatorWorkItem item)
             return;
@@ -73,7 +73,7 @@ public partial class MainWindow
 
     // ── Work item form ───────────────────────────────────────────────────────────────────────────
 
-    private void WorkCreateNew_Click(object? sender, RoutedEventArgs e)
+    internal void WorkCreateNew_Click(object? sender, RoutedEventArgs e)
     {
         WorkKindProjectToggle.IsChecked = false;
         WorkTitleBox.Text = "";
@@ -93,7 +93,7 @@ public partial class MainWindow
         WorkTitleBox.Focus();
     }
 
-    private void WorkKindToggle_Changed(object? sender, RoutedEventArgs e) => ApplyWorkFormKind();
+    internal void WorkKindToggle_Changed(object? sender, RoutedEventArgs e) => ApplyWorkFormKind();
 
     /// <summary>Phase checkpoints and deliverables are project-only; they are disabled for a task.</summary>
     private void ApplyWorkFormKind()
@@ -114,7 +114,7 @@ public partial class MainWindow
             ? Array.Empty<string>()
             : text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    private async void WorkSave_Click(object? sender, RoutedEventArgs e)
+    internal async void WorkSave_Click(object? sender, RoutedEventArgs e)
     {
         if (_workSaveBusy)
             return;
@@ -189,7 +189,7 @@ public partial class MainWindow
 
     // ── Calendar (Mon–Sun week) ──────────────────────────────────────────────────────────────────
 
-    private void CalendarRefresh_Click(object? sender, RoutedEventArgs e) => _ = RefreshAgendaAsync();
+    internal void CalendarRefresh_Click(object? sender, RoutedEventArgs e) => _ = RefreshAgendaAsync();
 
     private async Task RefreshAgendaAsync()
     {
@@ -306,7 +306,7 @@ public partial class MainWindow
         await RefreshAgendaAsync().ConfigureAwait(true);
     }
 
-    private async void AgendaAdd_Click(object? sender, RoutedEventArgs e)
+    internal async void AgendaAdd_Click(object? sender, RoutedEventArgs e)
     {
         if (_agendaBusy)
             return;

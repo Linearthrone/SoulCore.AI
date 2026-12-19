@@ -98,6 +98,8 @@ public partial class MainWindow : Window
     {
         PresenceStartupLog.Write("MainWindow ctor begin");
         InitializeComponent();
+        // Reading screens are constructed on the projector, not this window.
+        EnsureProjector();
         ChatInput.AddHandler(InputElement.KeyDownEvent, ChatInput_KeyDown, RoutingStrategies.Tunnel);
         PresenceStartupLog.Write("InitializeComponent done");
         TranscriptList.ItemsSource = _messages;
@@ -164,6 +166,8 @@ public partial class MainWindow : Window
         // destroyed while the VM process kept "running" (JPEG forever, no HerScreenInput).
         Closing += (_, _) =>
         {
+            _glassShuttingDown = true;
+            // Hide now; DisposeScreens closes the original projector after its panes are disposed.
             try { CloseContentProjector(); } catch { /* ignore */ }
             try { PersistPresenceSeenAt(); } catch { /* ignore */ }
             try { _browserViewTimer.Stop(); } catch { /* ignore */ }
@@ -352,7 +356,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void IdentityPendingConfirm_Click(object? sender, RoutedEventArgs e)
+    internal async void IdentityPendingConfirm_Click(object? sender, RoutedEventArgs e)
     {
         if (_identityPendingBusy)
             return;
@@ -376,7 +380,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void IdentityPendingDismiss_Click(object? sender, RoutedEventArgs e)
+    internal async void IdentityPendingDismiss_Click(object? sender, RoutedEventArgs e)
     {
         if (_identityPendingBusy)
             return;

@@ -1362,7 +1362,7 @@ public partial class MainWindow
         BandTasksText.Text = "No tasks.";
     }
 
-    private async void BandTaskAdd_Click(object? sender, RoutedEventArgs e)
+    internal async void BandTaskAdd_Click(object? sender, RoutedEventArgs e)
     {
         if (_taskMutateBusy)
             return;
@@ -1389,7 +1389,7 @@ public partial class MainWindow
         }
     }
 
-    private async void BandTaskSuspend_Click(object? sender, RoutedEventArgs e)
+    internal async void BandTaskSuspend_Click(object? sender, RoutedEventArgs e)
     {
         if (_taskMutateBusy)
             return;
@@ -1413,7 +1413,7 @@ public partial class MainWindow
         }
     }
 
-    private async void BandTaskRelease_Click(object? sender, RoutedEventArgs e)
+    internal async void BandTaskRelease_Click(object? sender, RoutedEventArgs e)
     {
         if (_taskMutateBusy)
             return;
@@ -1437,7 +1437,7 @@ public partial class MainWindow
         }
     }
 
-    private async void BandTaskDelete_Click(object? sender, RoutedEventArgs e)
+    internal async void BandTaskDelete_Click(object? sender, RoutedEventArgs e)
     {
         if (_taskMutateBusy)
             return;
