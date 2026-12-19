@@ -37,6 +37,7 @@ public partial class ContentProjectorWindow : Window
         if (!_allowClose)
         {
             e.Cancel = true;
+            RestoreIfMinimized();
             Hide();
             Dismissed?.Invoke(this, EventArgs.Empty);
             return;

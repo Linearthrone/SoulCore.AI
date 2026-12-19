@@ -20,8 +20,15 @@ public partial class ContentProjectorWindow
     internal void HideProjected()
     {
         HideProjectedScreens();
+        RestoreIfMinimized();
         if (IsVisible)
             Hide();
+    }
+
+    internal void RestoreIfMinimized()
+    {
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
     }
 
     internal void ForceClose()

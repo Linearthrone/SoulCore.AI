@@ -166,7 +166,9 @@ public partial class MainWindow : Window
         // destroyed while the VM process kept "running" (JPEG forever, no HerScreenInput).
         Closing += (_, _) =>
         {
-            try { CloseContentProjector(forceClose: true); } catch { /* ignore */ }
+            _glassShuttingDown = true;
+            // Hide now; DisposeScreens closes the original projector after its panes are disposed.
+            try { CloseContentProjector(); } catch { /* ignore */ }
             try { PersistPresenceSeenAt(); } catch { /* ignore */ }
             try { _browserViewTimer.Stop(); } catch { /* ignore */ }
             try { DestroyVictoriaBrowserEmbedHost(); } catch { /* ignore */ }

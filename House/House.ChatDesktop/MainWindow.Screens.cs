@@ -172,6 +172,7 @@ public partial class MainWindow
         }
 
         win.SetScreenTitle(TitleFor(screen));
+        win.RestoreIfMinimized();
         if (!win.IsVisible)
         {
             PlaceProjector(win);
@@ -186,6 +187,9 @@ public partial class MainWindow
         if (_projector is { } existing)
             return existing;
 
+        if (_glassShuttingDown)
+            throw new InvalidOperationException("Content projector is already closed.");
+
         var win = new ContentProjectorWindow();
         win.AttachOwner(this);
         win.Dismissed += OnProjectorDismissed;
@@ -195,6 +199,7 @@ public partial class MainWindow
                 _projector = null;
         };
         _projector = win;
+        PresenceStartupLog.Write("Content projector created");
         return win;
     }
 
@@ -209,7 +214,7 @@ public partial class MainWindow
         ScrollTranscriptToEnd();
     }
 
-    private void CloseContentProjector(bool forceClose = false)
+    private void CloseContentProjector()
     {
         if (_projector is not { } win)
             return;
@@ -218,8 +223,6 @@ public partial class MainWindow
         try
         {
             win.HideProjected();
-            if (forceClose)
-                win.ForceClose();
         }
         finally
         {
@@ -270,10 +273,17 @@ public partial class MainWindow
 
     private void DisposeScreens()
     {
-        try { JournalPane.Dispose(); } catch { /* ignore */ }
-        try { ActivitiesPane.Dispose(); } catch { /* ignore */ }
-        try { ResearchPane.Dispose(); } catch { /* ignore */ }
-        try { ProjectPane.Dispose(); } catch { /* ignore */ }
+        // Dispose the panes that were constructed with Presence. Creating a
+        // replacement projector here would dispose fresh clients and leak the originals.
+        if (_projector is { } win)
+        {
+            try { win.JournalPane.Dispose(); } catch { /* ignore */ }
+            try { win.ActivitiesPane.Dispose(); } catch { /* ignore */ }
+            try { win.ResearchPane.Dispose(); } catch { /* ignore */ }
+            try { win.ProjectPane.Dispose(); } catch { /* ignore */ }
+            try { win.ForceClose(); } catch { /* ignore */ }
+        }
+
         _inferenceProfiles.Dispose();
         _systemLog.Dispose();
     }
