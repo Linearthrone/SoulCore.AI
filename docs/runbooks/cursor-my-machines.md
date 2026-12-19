@@ -93,10 +93,10 @@ Leave that WSL window open. Machine shows as **`home-pc`** in
   loopback from inside WSL.
 - **ImageSharp Release license:** Host/Inference Release builds need the full Six Labors
   license string in gitignored `SoulCore/.env` as `SIXLABORS_LICENSE_KEY` (complete
-  `sixlabors.lic` contents, not only the `Key=` field). Process env or a gitignored
-  `sixlabors.lic` at repo root / `SoulCore/` also works. `Directory.Build.targets` loads
-  these during `dotnet build`. Debug builds warn only and continue. CI uses the GitHub
-  Actions secret `SIXLABORS_LICENSE_KEY`.
+  `sixlabors.lic` contents, not only the `Key=` field). `Directory.Build.targets` prefers
+  that `.env` value over process env, then falls back to a gitignored `sixlabors.lic`
+  at repo root / `SoulCore/` during `dotnet build`. Debug builds warn only and continue.
+  CI uses the GitHub Actions secret `SIXLABORS_LICENSE_KEY`.
 
 ## Tablet (Termux) — no My Machines worker (for now)
 

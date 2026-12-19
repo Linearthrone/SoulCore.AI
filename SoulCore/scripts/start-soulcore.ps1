@@ -272,37 +272,9 @@ if (-not $ForceRebuild -and -not $RestartHost -and (Test-PortListening -LocalPor
     throw "Port ${BindAddress}:${Port} is in use by PID $($listeners -join ',') and it is not this checkout's Host. Not killing it."
 }
 
-$dll = Join-Path $SoulCoreRoot "SoulCore.Host\bin\${Configuration}\net8.0\SoulCore.Host.dll"
-# -RestartHost alone used to reuse a stale DLL (no embedPane / wrong BrowserBackend).
-# Always rebuild when restarting or when the DLL is missing.
-$needBuild = $ForceRebuild -or $RestartHost -or -not (Test-Path -LiteralPath $dll)
-
-if ($needBuild) {
-    Write-Host "Building SoulCore ($Configuration)..."
-    # Presence may lock House.ChatDesktop\bin\<cfg>\*.dll during solution build.
-    Get-Process -Name "House.ChatDesktop" -ErrorAction SilentlyContinue |
-        ForEach-Object {
-            Write-Host "Stopping House.ChatDesktop PID $($_.Id) (unlock build outputs)"
-            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
-        }
-    Start-Sleep -Milliseconds 400
-    & dotnet build $Sln -c $Configuration --nologo
-    if ($LASTEXITCODE -ne 0) {
-        throw "dotnet build failed (exit $LASTEXITCODE)"
-    }
-}
-
-if (-not (Test-Path -LiteralPath $dll)) {
-    throw "Host DLL missing after build: $dll"
-}
-
-# Ensure Host config uses loopback (env overrides; Host also refuses non-loopback).
-$env:Host__BindAddress = $BindAddress
-$env:Host__Port = "$Port"
-
-# Load SOULCORE_* from SoulCore/.env into process env before Start-Process
-# (child inherits). Never log values. .env overwrites stale Process/User-inherited
-# tokens so companion auth matches the file operator edits (PROP-1.2 401 footgun).
+# Load SOULCORE_* and Six Labors license keys from SoulCore/.env before build
+# and Start-Process. Never log values. .env overwrites stale Process/User-inherited
+# tokens so companion auth and Release license match the file operator edits.
 $EnvFile = Join-Path $SoulCoreRoot ".env"
 if (-not (Test-Path -LiteralPath $EnvFile)) {
     $repoEnv = Join-Path (Split-Path -Parent $SoulCoreRoot) ".env"
@@ -334,6 +306,34 @@ if (Test-Path -LiteralPath $EnvFile) {
 } else {
     Write-Host ".env not found at $EnvFile (skipping SOULCORE_* load)"
 }
+
+$dll = Join-Path $SoulCoreRoot "SoulCore.Host\bin\${Configuration}\net8.0\SoulCore.Host.dll"
+# -RestartHost alone used to reuse a stale DLL (no embedPane / wrong BrowserBackend).
+# Always rebuild when restarting or when the DLL is missing.
+$needBuild = $ForceRebuild -or $RestartHost -or -not (Test-Path -LiteralPath $dll)
+
+if ($needBuild) {
+    Write-Host "Building SoulCore ($Configuration)..."
+    # Presence may lock House.ChatDesktop\bin\<cfg>\*.dll during solution build.
+    Get-Process -Name "House.ChatDesktop" -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            Write-Host "Stopping House.ChatDesktop PID $($_.Id) (unlock build outputs)"
+            Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+        }
+    Start-Sleep -Milliseconds 400
+    & dotnet build $Sln -c $Configuration --nologo
+    if ($LASTEXITCODE -ne 0) {
+        throw "dotnet build failed (exit $LASTEXITCODE)"
+    }
+}
+
+if (-not (Test-Path -LiteralPath $dll)) {
+    throw "Host DLL missing after build: $dll"
+}
+
+# Ensure Host config uses loopback (env overrides; Host also refuses non-loopback).
+$env:Host__BindAddress = $BindAddress
+$env:Host__Port = "$Port"
 
 $vboxPass = [Environment]::GetEnvironmentVariable("SOULCORE_VBOX_GUEST_PASS", "Process")
 $vboxUser = [Environment]::GetEnvironmentVariable("SOULCORE_VBOX_GUEST_USER", "Process")

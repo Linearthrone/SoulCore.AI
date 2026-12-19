@@ -1,7 +1,7 @@
 <Project>
   <!-- Resolve ImageSharp license before SixLabors_ValidateLicense.
-       Full license strings contain ';', so materialize to a file and set
-       SixLaborsLicenseFile instead of assigning SixLaborsLicenseKey. -->
+       Full license strings contain ';', so materialize to a per-process file
+       and set SixLaborsLicenseFile instead of assigning SixLaborsLicenseKey. -->
   <UsingTask
     TaskName="SoulCoreResolveSixLaborsLicense"
     TaskFactory="RoslynCodeTaskFactory"
@@ -13,14 +13,9 @@
     </ParameterGroup>
     <Task>
       <Using Namespace="System" />
+      <Using Namespace="System.Diagnostics" />
       <Using Namespace="System.IO" />
       <Code Type="Fragment" Language="cs"><![CDATA[
-        ResolvedLicenseFile = ExistingLicenseFile ?? string.Empty;
-        if (!string.IsNullOrWhiteSpace(ResolvedLicenseFile) && File.Exists(ResolvedLicenseFile))
-        {
-            return true;
-        }
-
         string ReadEnvFile(string path, string key)
         {
             if (!File.Exists(path))
@@ -73,34 +68,51 @@
             return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
         }
 
+        // .env wins over stale process env, matching Host secret loading.
         var license =
-            FromEnv("SixLaborsLicenseKey") ??
-            FromEnv("SIXLABORS_LICENSE_KEY") ??
-            FromEnv("SOULCORE_SIXLABORS_LICENSE_KEY") ??
             ReadEnvFile(Path.Combine(RepoRoot, "SoulCore", ".env"), "SIXLABORS_LICENSE_KEY") ??
             ReadEnvFile(Path.Combine(RepoRoot, "SoulCore", ".env"), "SOULCORE_SIXLABORS_LICENSE_KEY") ??
             ReadEnvFile(Path.Combine(RepoRoot, ".env"), "SIXLABORS_LICENSE_KEY") ??
-            ReadEnvFile(Path.Combine(RepoRoot, ".env"), "SOULCORE_SIXLABORS_LICENSE_KEY");
+            ReadEnvFile(Path.Combine(RepoRoot, ".env"), "SOULCORE_SIXLABORS_LICENSE_KEY") ??
+            FromEnv("SixLaborsLicenseKey") ??
+            FromEnv("SIXLABORS_LICENSE_KEY") ??
+            FromEnv("SOULCORE_SIXLABORS_LICENSE_KEY");
 
-        if (string.IsNullOrWhiteSpace(license))
+        if (!string.IsNullOrWhiteSpace(license))
         {
-            var rootLic = Path.Combine(RepoRoot, "sixlabors.lic");
-            var soulLic = Path.Combine(RepoRoot, "SoulCore", "sixlabors.lic");
-            if (File.Exists(rootLic))
-            {
-                ResolvedLicenseFile = rootLic;
-            }
-            else if (File.Exists(soulLic))
-            {
-                ResolvedLicenseFile = soulLic;
-            }
-
+            var dir = Path.Combine(RepoRoot, "obj");
+            Directory.CreateDirectory(dir);
+            var dest = Path.Combine(
+                dir,
+                "sixlabors." + Process.GetCurrentProcess().Id + "." + Guid.NewGuid().ToString("N") + ".lic");
+            var tmp = dest + ".tmp";
+            File.WriteAllText(tmp, license.Trim());
+            File.Move(tmp, dest);
+            ResolvedLicenseFile = dest;
             return true;
         }
 
-        var materialized = Path.Combine(RepoRoot, "sixlabors.lic");
-        File.WriteAllText(materialized, license.Trim());
-        ResolvedLicenseFile = materialized;
+        if (!string.IsNullOrWhiteSpace(ExistingLicenseFile) && File.Exists(ExistingLicenseFile))
+        {
+            ResolvedLicenseFile = ExistingLicenseFile;
+            return true;
+        }
+
+        var rootLic = Path.Combine(RepoRoot, "sixlabors.lic");
+        var soulLic = Path.Combine(RepoRoot, "SoulCore", "sixlabors.lic");
+        if (File.Exists(rootLic))
+        {
+            ResolvedLicenseFile = rootLic;
+        }
+        else if (File.Exists(soulLic))
+        {
+            ResolvedLicenseFile = soulLic;
+        }
+        else
+        {
+            ResolvedLicenseFile = string.Empty;
+        }
+
         return true;
       ]]></Code>
     </Task>

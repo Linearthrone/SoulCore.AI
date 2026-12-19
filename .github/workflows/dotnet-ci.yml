@@ -56,9 +56,13 @@ jobs:
           echo "Six Labors license file installed for Release build (value not logged)."
 
       - name: Build
+        env:
+          SIXLABORS_LICENSE_KEY: ${{ secrets.SIXLABORS_LICENSE_KEY }}
         run: dotnet build SoulCore/SoulCore.sln -c Release --no-restore --nologo
 
       - name: Test
+        env:
+          SIXLABORS_LICENSE_KEY: ${{ secrets.SIXLABORS_LICENSE_KEY }}
         run: >
           dotnet test SoulCore/SoulCore.sln
           -c Release
