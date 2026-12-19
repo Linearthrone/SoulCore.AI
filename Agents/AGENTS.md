@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Role packs
+
+PM for this workspace is **TINA** (`Agents/TINA-01.md`, ticket ID PM-01). The DEV seat is **MARK** (`Agents/MARK-01.md`, ticket `to-MARK01`). Live seats and playbooks are listed in the TINA handbook. `Agents/PM-01.md` is the compatibility stub. Old DEV-01 is retired.
+
 ## Naming (zero exceptions)
 
 The human’s name is **never** written as Kurt / kurt / kurtw — anywhere (code, UI,

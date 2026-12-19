@@ -20,5 +20,5 @@ Activate the seat that matches the work. Ticket recipient suffix remains `to-OPS
 
 Obsolete cloud template formerly at `OPS-01-EN.md` → `docs/archive/roles/`.
 
-> Path canon: role files live under `Agents/` (not `Agents/`).
+> Path canon: role files live under `Agents/`. PM seat is TINA (`Agents/TINA-01.md`).
 > Architecture: `docs/handbook/`. Runbooks: `docs/runbooks/`.

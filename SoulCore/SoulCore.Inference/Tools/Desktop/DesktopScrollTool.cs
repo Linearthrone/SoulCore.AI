@@ -63,7 +63,9 @@ public sealed class DesktopScrollTool : ITool
         Name: "desktop_scroll",
         Description:
             "Scroll the mouse wheel at absolute screen coordinates. " +
-            "deltaY > 0 scrolls up; deltaY < 0 scrolls down. Requires AllowComputerControl.",
+            "deltaY > 0 scrolls up; deltaY < 0 scrolls down. One notch (120) is only a few lines; " +
+            "a lesson page needs about -600, then desktop_screenshot. " +
+            "Click coordinates from the previous screenshot are stale after a scroll. Requires AllowComputerControl.",
         Parameters: ParametersSchema);
 
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)

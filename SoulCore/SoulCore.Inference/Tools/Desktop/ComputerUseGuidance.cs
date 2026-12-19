@@ -11,6 +11,19 @@ public static class ComputerUseGuidance
 {
     public const string Marker = "[Computer]";
 
+    /// <summary>
+    /// The JPEG is the guest window, not the document. Models treat the bottom
+    /// edge as the end of the lesson and then click from a stale frame.
+    /// </summary>
+    public const string ViewportRule =
+        "A screenshot is one visible window, not the whole page. " +
+        "The bottom edge of the image is the bottom of the window, not the end of the lesson. " +
+        "If a line, card, or button is cut off there, more content is below: desktop_scroll over the page " +
+        "(deltaY about -600, negative is down) and desktop_screenshot again. " +
+        "Repeat until the picture stops changing before you say a review, question, or the end of the page is missing. " +
+        "After you wait for a page to finish loading, screenshot again — do not reuse the loading frame. " +
+        "desktop_click coordinates are only valid for the latest screenshot; a scroll moves the target.";
+
     /// <summary>Playwright-primary playbook (Tools:BrowserBackend=playwright).</summary>
     public const string Block =
         Marker + "\n" +
@@ -47,7 +60,11 @@ public static class ComputerUseGuidance
         "6) Then desktop_type / desktop_key (chords OK: Ctrl+L, Alt+Tab, Ctrl+T, Enter). " +
         "Type/key need a click target first.\n" +
         "7) After multi-step state-changing actions, screenshot again only if you need to see the result — " +
-        "do not screenshot after every click.\n" +
+        "do not screenshot after every click. Do screenshot again after a scroll or after a page finishes loading.\n" +
+        "A screenshot or snapshot is one visible window, not the whole page. " +
+        "A line or control cut off at the bottom is not the end. " +
+        "browser_scroll down and snapshot again before you say a review, question, or the end of the lesson is missing. " +
+        "Click coordinates are only valid for the latest screenshot.\n" +
         "For local desktop launch/control use SoulCore desktop_* tools. " +
         "Do NOT invent Hermes MCP/gateway tool calls, computer_use, or terminal.\n" +
         "If a tool says AllowComputerControl is required, ask Kayleigh to enable it in " +
@@ -90,6 +107,7 @@ public static class ComputerUseGuidance
         "When Kayleigh gives click (x, y) / her (x, y) from Her screen: desktop_screenshot first, then desktop_click those guest coords — do not refuse or invent a browser_click_text-only limitation.\n" +
         "Window center is only for clicking a window chrome — not Login on a page.\n" +
         "6) desktop_type / desktop_key after a click target. desktop_drag / desktop_scroll as needed.\n" +
+        ViewportRule + "\n" +
         "7) Guest Additions need SOULCORE_VBOX_GUEST_PASS in SoulCore/.env — if tools say it is missing, ask Kayleigh to set it and restart Host.\n" +
         "Do NOT invent Hermes MCP/gateway tool calls, computer_use, or terminal.\n" +
         "If AllowComputerControl is required, ask Kayleigh to enable it in Settings → Tools & Access.\n" +

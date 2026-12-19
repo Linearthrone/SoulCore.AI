@@ -10,6 +10,14 @@ namespace SoulCore.Inference.Presence;
 public interface IOperatorConsentGate
 {
     void Grant(string scope);
+
+    /// <summary>
+    /// Stays granted until the host process ends. Used for an inbox junk sweep
+    /// so Kayleigh is not asked again for every handful.
+    /// </summary>
+    void GrantStanding(string scope);
+
+    bool IsStanding(string scope);
     bool TryConsume(string scope);
     void NotePending(string scope);
     string? PendingScope { get; }
@@ -20,6 +28,7 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
 {
     public const string EmailSend = "email_send";
     public const string EmailDelete = "email_delete";
+    public const string EmailPurge = "email_purge";
     public const string Mt4Write = "mt4_write";
 
     private static readonly Regex Affirmative = new(
@@ -28,6 +37,7 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
 
     private readonly object _gate = new();
     private readonly HashSet<string> _granted = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _standing = new(StringComparer.OrdinalIgnoreCase);
     private string? _pending;
 
     public string? PendingScope
@@ -50,6 +60,28 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
             if (string.Equals(_pending, s, StringComparison.OrdinalIgnoreCase))
                 _pending = null;
         }
+    }
+
+    public void GrantStanding(string scope)
+    {
+        var s = Normalize(scope);
+        if (s.Length == 0)
+            return;
+        lock (_gate)
+        {
+            _standing.Add(s);
+            if (string.Equals(_pending, s, StringComparison.OrdinalIgnoreCase))
+                _pending = null;
+        }
+    }
+
+    public bool IsStanding(string scope)
+    {
+        var s = Normalize(scope);
+        if (s.Length == 0)
+            return false;
+        lock (_gate)
+            return _standing.Contains(s);
     }
 
     public bool TryConsume(string scope)
@@ -79,7 +111,10 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
             pending = _pending;
         if (pending is null)
             return false;
-        Grant(pending);
+        if (string.Equals(pending, EmailPurge, StringComparison.OrdinalIgnoreCase))
+            GrantStanding(pending);
+        else
+            Grant(pending);
         return true;
     }
 

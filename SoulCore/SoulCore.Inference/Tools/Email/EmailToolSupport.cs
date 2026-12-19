@@ -191,6 +191,10 @@ public static class EmailToolSupport
     public static string BuildSendConfirmPrompt(string accountId, IReadOnlyList<string> to, string subject) =>
         $"confirm send from {accountId} to {string.Join(", ", to)} subject \"{subject}\"? reply yes (Kayleigh/LinearThrone) — model cannot mint confirmed=true";
 
+    public static string BuildPurgeConfirmPrompt(string accountId) =>
+        $"confirm junk sweep on {accountId}: one yes covers this whole cleanup. " +
+        "You will not be asked again for each handful. Flagged mail stays. Reply yes.";
+
     public static string BuildDeleteConfirmPrompt(string accountId, string uid, string? subject) =>
         string.IsNullOrWhiteSpace(subject)
             ? $"confirm delete message {uid} on {accountId}? reply yes (Kayleigh/LinearThrone) — model cannot mint confirmed=true"

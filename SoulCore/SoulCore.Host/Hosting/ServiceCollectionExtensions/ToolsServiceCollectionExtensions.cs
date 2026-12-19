@@ -388,6 +388,7 @@ internal static class ToolsServiceCollectionExtensions
         services.AddSingleton<ITool, EmailFileTool>();
         services.AddSingleton<ITool, EmailMarkTool>();
         services.AddSingleton<ITool, EmailDeleteTool>();
+        services.AddSingleton<ITool, EmailPurgeTool>();
         services.AddSingleton<ITool, EmailSendTool>();
     }
 }

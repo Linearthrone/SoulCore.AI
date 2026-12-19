@@ -83,6 +83,185 @@ public sealed class EmailDeleteTool : EmailToolBase
 }
 
 /// <summary>
+/// <c>email_purge</c> — trash a batch of junk under one standing yes.
+/// A single <c>email_delete</c> still consumes consent per message.
+/// </summary>
+public sealed class EmailPurgeTool : EmailToolBase
+{
+    public const int DefaultBatch = 100;
+    public const int MaxBatch = 200;
+
+    private static readonly JsonElement Schema = EmailToolSupport.ParseSchema(
+        """
+        {
+          "type": "object",
+          "properties": {
+            "account": { "type": "string", "description": "Mailbox id: victoria | personal | business." },
+            "uids": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Message uids already judged as junk. Up to 200. Flagged uids are skipped."
+            },
+            "query": { "type": "string", "description": "Optional IMAP search (from, subject). Trashes unflagged hits. Ignored when uids is set." },
+            "folder": { "type": "string", "description": "Folder, default INBOX." },
+            "limit": { "type": "integer", "description": "Max messages this call (1-200, default 100)." }
+          }
+        }
+        """);
+
+    public EmailPurgeTool(IEmailBridge bridge, IOptions<ToolsOptions> options)
+        : this(bridge, options, new ComputerControlGate(options), consent: null)
+    {
+    }
+
+    public EmailPurgeTool(IEmailBridge bridge, IOptions<ToolsOptions> options, IToolsAccessSettings access)
+        : this(bridge, options, access, consent: null)
+    {
+    }
+
+    public EmailPurgeTool(
+        IEmailBridge bridge,
+        IOptions<ToolsOptions> options,
+        IToolsAccessSettings access,
+        IOperatorConsentGate? consent)
+        : base(bridge, options, access, consent)
+    {
+    }
+
+    public override ToolDefinition Definition { get; } = new(
+        Name: "email_purge",
+        Description:
+            "Trash a batch of junk (up to 200 uids, or a from/subject query). " +
+            "The first call asks once. After Kayleigh says yes, that yes covers the whole cleanup — " +
+            "do not ask again and do not switch to email_delete. Flagged mail is kept. " +
+            "Call again with the next batch until nothing is left.",
+        Parameters: Schema);
+
+    public override Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
+    {
+        if (!DeleteAllowed)
+            return Task.FromResult(new ToolResult(false, EmailToolSupport.DeleteDeniedMessage, null));
+
+        args = EmailToolSupport.StripModelConfirmed(args);
+        var account = EmailToolSupport.ResolveAccountId(args, Bridge);
+        if (string.IsNullOrWhiteSpace(account))
+            return Task.FromResult(new ToolResult(false, EmailToolSupport.NoAccountsMessage, null));
+
+        if (Consent is not { } consent || !consent.IsStanding(OperatorConsentGate.EmailPurge))
+        {
+            Consent?.NotePending(OperatorConsentGate.EmailPurge);
+            return Task.FromResult(new ToolResult(
+                false,
+                EmailToolSupport.BuildPurgeConfirmPrompt(account),
+                null));
+        }
+
+        var uids = EmailToolSupport.ReadStringList(args, "uids");
+        EmailToolSupport.TryGetOptionalString(args, "query", out var query);
+        if (uids.Count == 0 && string.IsNullOrWhiteSpace(query))
+        {
+            return Task.FromResult(new ToolResult(
+                false,
+                "email_purge needs uids or a query for this batch. Pick the junk and call again — do not ask Kayleigh.",
+                null));
+        }
+
+        var limit = ReadBatch(args);
+        var folder = EmailToolSupport.TryGetOptionalString(args, "folder", out var f) ? f : null;
+
+        return GuardedAsync(async () =>
+        {
+            var targets = await CollectAsync(account, folder, uids, query, limit, ct).ConfigureAwait(false);
+            var trashed = 0;
+            var skippedFlagged = 0;
+            var missing = 0;
+            var failed = 0;
+            foreach (var row in targets)
+            {
+                if (row.Missing)
+                {
+                    missing++;
+                    continue;
+                }
+
+                if (row.Flagged)
+                {
+                    skippedFlagged++;
+                    continue;
+                }
+
+                try
+                {
+                    await Bridge.DeleteAsync(account, row.Uid, folder, ct).ConfigureAwait(false);
+                    trashed++;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch
+                {
+                    failed++;
+                }
+            }
+
+            var more = targets.Count >= limit
+                ? " Call email_purge again with the next batch. Do not ask Kayleigh."
+                : " If more junk remains, call email_purge again. Do not ask Kayleigh.";
+            return new ToolResult(
+                true,
+                $"trashed {trashed} on {account} (skipped {skippedFlagged} flagged, {missing} missing, {failed} failed).{more}",
+                new { account, trashed, skippedFlagged, missing, failed });
+        });
+    }
+
+    private async Task<List<PurgeRow>> CollectAsync(
+        string account,
+        string? folder,
+        IReadOnlyList<string> uids,
+        string? query,
+        int limit,
+        CancellationToken ct)
+    {
+        var rows = new List<PurgeRow>();
+        if (uids.Count > 0)
+        {
+            foreach (var uid in uids.Take(limit))
+            {
+                var detail = await Bridge.GetAsync(account, uid, folder, ct).ConfigureAwait(false);
+                rows.Add(detail is null
+                    ? new PurgeRow(uid, Flagged: false, Missing: true)
+                    : new PurgeRow(uid, detail.Flagged, Missing: false));
+            }
+
+            return rows;
+        }
+
+        var found = await Bridge.SearchAsync(account, query!, folder, limit, ct).ConfigureAwait(false);
+        foreach (var msg in found)
+            rows.Add(new PurgeRow(msg.Uid, msg.Flagged, Missing: false));
+        return rows;
+    }
+
+    private static int ReadBatch(JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("limit", out var el))
+            return DefaultBatch;
+        var n = el.ValueKind switch
+        {
+            JsonValueKind.Number when el.TryGetInt32(out var i) => i,
+            JsonValueKind.String when int.TryParse(el.GetString(), out var p) => p,
+            _ => DefaultBatch
+        };
+        if (n < 1) n = 1;
+        if (n > MaxBatch) n = MaxBatch;
+        return n;
+    }
+
+    private readonly record struct PurgeRow(string Uid, bool Flagged, bool Missing);
+}
+
+/// <summary>
 /// <c>email_send</c> — master AllowEmailSend + host-side operator consent (PROP-17.1).
 /// </summary>
 public sealed class EmailSendTool : EmailToolBase

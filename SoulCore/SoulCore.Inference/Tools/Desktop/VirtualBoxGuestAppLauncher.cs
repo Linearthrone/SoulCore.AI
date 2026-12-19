@@ -816,6 +816,7 @@ public sealed partial class VirtualBoxGuestAppLauncher : IVmGuestDesktop, IVmGue
         return new DesktopOpResult(
             true,
             $"captured Ubuntu guest framebuffer {width}x{height} (origin 0,0 — not a Windows monitor). " +
+            "This is the visible window only — a line cut off at the bottom is not the end of the page. " +
             "Click with desktop_click using these guest coordinates. Host VirtualBox window can stay minimized.",
             new { path = hostFile, bytes, format = "png", width, height, backend = "vbox-guestcontrol", coords = "guest-framebuffer" });
     }
@@ -837,7 +838,8 @@ public sealed partial class VirtualBoxGuestAppLauncher : IVmGuestDesktop, IVmGue
         TryReadPngSize(bytes, out var width, out var height);
         return new DesktopOpResult(
             true,
-            $"captured Ubuntu guest via screenshotpng {width}x{height} (may be stale if Guest Additions video is stuck).",
+            $"captured Ubuntu guest via screenshotpng {width}x{height} (may be stale if Guest Additions video is stuck). " +
+            "Visible window only — a line cut off at the bottom is not the end of the page.",
             new { path, bytes, format = "png", width, height, backend = "vbox-screenshotpng", coords = "guest-framebuffer" });
     }
 

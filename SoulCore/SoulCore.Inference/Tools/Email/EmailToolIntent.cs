@@ -33,7 +33,7 @@ public static class EmailToolIntent
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex InboxAsk = new(
-        @"\b(?:check|read|look\s+at|go\s+through|triage|sort)\b[\s\S]{0,40}\b(?:e-?mails?|inbox|mail)\b|" +
+        @"\b(?:check|read|look\s+at|go\s+through|triage|sort|clean(?:\s+up)?|tidy)\b[\s\S]{0,40}\b(?:e-?mails?|inbox|mail)\b|" +
         @"\b(?:e-?mails?|inbox)\b[\s\S]{0,32}\b(?:check|unread|new|today)\b|" +
         @"\b(?:what(?:'s| is)|anything)\b[\s\S]{0,24}\b(?:(?:in\s+)?(?:my|the|her|your)\s+)?(?:e-?mail|inbox)\b|" +
         @"\b(?:my|your|her|victoria'?s|personal|business)\s+(?:e-?mail|inbox)\b",

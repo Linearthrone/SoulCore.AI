@@ -12,7 +12,11 @@ public static class EmailGuidance
         Marker + "\n" +
         "Mailboxes: victoria (yours), personal, business. Use email_inbox / email_search / email_read — " +
         "do NOT open Gmail in the browser for routine check/sort/reply.\n" +
-        "email_send and email_delete return a confirm prompt first. She replies yes — model-minted confirmed=true is ignored.";
+        "Inbox cleanup of junk: call email_purge with the uids or a from/subject query, up to 200 at a time. " +
+        "The first call asks once. After Kayleigh says yes, that yes covers the whole sweep — do not bring her 2 or 3 messages to approve, and do not use email_delete in a loop. " +
+        "Skip flagged mail. Keep calling email_purge until the batch comes back empty. " +
+        "Mention skipped personal, financial, or legal threads once at the end, not as a stop.\n" +
+        "email_send and a single email_delete still ask once per action. She replies yes — model-minted confirmed=true is ignored.";
 
     public static string AppendToPreamble(string? contextPreamble)
     {

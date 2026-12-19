@@ -12,9 +12,12 @@ namespace House.ChatDesktop.Services;
 /// <c>IKeyboard.putScancodes</c> do. Moves, presses, and releases are mirrored
 /// where the Windows cursor already is — this path does not call
 /// <c>SetCursorPos</c>. A wheel is one <c>putMouseEventAbsolute</c> at the real
-/// point with <c>dz</c> set to the notch count and no button down. The console
-/// lock is taken for that gesture and released before the next one. A failed
-/// call is not retried.
+/// point with <c>dz</c> set to the notch count and no button down. The shared
+/// console lock stays open across gestures. Locking and unlocking on every
+/// click made VirtualBox strobe Num Lock and Scroll Lock and dropped the
+/// button event before the guest saw it. The keyboard interface is touched
+/// only when a key is sent. A failed call drops the lock so the next gesture
+/// can reopen it, and is not retried.
 /// </summary>
 public static class VictoriaVmPointer
 {
@@ -28,6 +31,7 @@ public static class VictoriaVmPointer
     private static bool _stop;
     private static string? _lastFault;
     private static int? _lockedSessionPid;
+    private static long _lastConsoleCheckTicks;
     private static nint _embedHwnd;
 
     public static event Action<string>? Faulted;
@@ -231,8 +235,8 @@ public static class VictoriaVmPointer
                 {
                     try
                     {
-                        TryOpenConsole(ref vbox, ref session, ref mouse, ref keyboard);
-                        if (keyboard is null)
+                        EnsureLiveConsole(ref vbox, ref session, ref mouse, ref keyboard);
+                        if (session is null || !EnsureKeyboard(session, ref keyboard) || keyboard is null)
                             continue;
                         SendScancodes(keyboard, keys.Codes);
                         _lastFault = null;
@@ -240,9 +244,6 @@ public static class VictoriaVmPointer
                     catch (Exception ex)
                     {
                         ReportFault($"VM key failed: {ex.Message}");
-                    }
-                    finally
-                    {
                         DropConsole(ref vbox, ref session, ref mouse, ref keyboard);
                     }
 
@@ -288,7 +289,7 @@ public static class VictoriaVmPointer
         var deliveryLogged = false;
         try
         {
-            TryOpenConsole(ref vbox, ref session, ref mouse, ref keyboard);
+            EnsureLiveConsole(ref vbox, ref session, ref mouse, ref keyboard);
             if (mouse is null)
             {
                 PresenceStartupLog.Write(
@@ -312,9 +313,6 @@ public static class VictoriaVmPointer
             }
 
             ReportFault(VictoriaVmPointerPlan.FormatOperatorClickFault(FaultText(ex)));
-        }
-        finally
-        {
             DropConsole(ref vbox, ref session, ref mouse, ref keyboard);
         }
     }
@@ -330,7 +328,7 @@ public static class VictoriaVmPointer
         var deliveryLogged = false;
         try
         {
-            TryOpenConsole(ref vbox, ref session, ref mouse, ref keyboard);
+            EnsureLiveConsole(ref vbox, ref session, ref mouse, ref keyboard);
             if (mouse is null || session is null)
             {
                 PresenceStartupLog.Write(
@@ -374,9 +372,6 @@ public static class VictoriaVmPointer
                 VictoriaVmPointerPlan.IsNullablePointBinderFailure(ex)
                     ? "mapping result was not a nullable point"
                     : FaultText(ex)));
-        }
-        finally
-        {
             DropConsole(ref vbox, ref session, ref mouse, ref keyboard);
         }
     }
@@ -391,7 +386,7 @@ public static class VictoriaVmPointer
     {
         try
         {
-            TryOpenConsole(ref vbox, ref session, ref mouse, ref keyboard);
+            EnsureLiveConsole(ref vbox, ref session, ref mouse, ref keyboard);
             if (mouse is null || session is null)
                 throw new InvalidOperationException("VirtualBox console has no mouse.");
 
@@ -438,9 +433,7 @@ public static class VictoriaVmPointer
                     VictoriaVmPointerPlan.FormatWheelDeliveryLine(
                         surface.Notches, surface.X, surface.Y, sent: false, comError: ex.Message));
             }
-        }
-        finally
-        {
+
             DropConsole(ref vbox, ref session, ref mouse, ref keyboard);
         }
     }
@@ -647,7 +640,7 @@ public static class VictoriaVmPointer
     {
         try
         {
-            TryOpenConsole(ref vbox, ref session, ref mouse, ref keyboard);
+            EnsureLiveConsole(ref vbox, ref session, ref mouse, ref keyboard);
             if (mouse is null)
                 throw new InvalidOperationException("VirtualBox console has no mouse.");
 
@@ -679,9 +672,6 @@ public static class VictoriaVmPointer
                     wheel.Y,
                     sent: false,
                     comError: ex.Message));
-        }
-        finally
-        {
             DropConsole(ref vbox, ref session, ref mouse, ref keyboard);
         }
     }
@@ -692,6 +682,11 @@ public static class VictoriaVmPointer
     {
         if (session is not null && mouse is not null)
         {
+            var now = Environment.TickCount64;
+            if (now - _lastConsoleCheckTicks < 500)
+                return;
+
+            _lastConsoleCheckTicks = now;
             var view = ReadLockView(session);
             if (!VictoriaVmPointerPlan.NeedsConsoleReconnect(
                     view.MachineState,
@@ -716,6 +711,48 @@ public static class VictoriaVmPointer
     }
 
     [SupportedOSPlatform("windows")]
+    private static bool EnsureKeyboard(dynamic session, ref dynamic? keyboard)
+    {
+        if (keyboard is not null)
+            return true;
+
+        try
+        {
+            dynamic console = session.Console;
+            keyboard = console.Keyboard;
+            return keyboard is not null;
+        }
+        catch (Exception ex)
+        {
+            keyboard = null;
+            ReportFault($"VM key failed: {FaultText(ex)}");
+            return false;
+        }
+    }
+
+    private static bool _ledSyncDisabled;
+
+    /// <summary>
+    /// VirtualBox's default HID LED sync presses Num Lock and Scroll Lock on the
+    /// host whenever the VM window takes keyboard focus. Turn that off once.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static void DisableHostLedSync(dynamic vbox)
+    {
+        if (_ledSyncDisabled)
+            return;
+
+        try
+        {
+            vbox.SetExtraData("GUI/HidLedsSync", "0");
+            _ledSyncDisabled = true;
+        }
+        catch
+        {
+            // The click path still works if the GUI keeps its LED sync.
+        }
+    }
+
     private static void SendScancodes(dynamic keyboard, byte[] codes)
     {
         foreach (var code in codes)
@@ -751,9 +788,11 @@ public static class VictoriaVmPointer
                 ?? throw new InvalidOperationException("VirtualBox session has no console.");
             mouse = console.Mouse
                 ?? throw new InvalidOperationException("VirtualBox console has no mouse.");
-            keyboard = console.Keyboard
-                ?? throw new InvalidOperationException("VirtualBox console has no keyboard.");
+            // Do not touch console.Keyboard here. Opening it on a click makes
+            // VirtualBox strobe Num Lock and Scroll Lock on the host keyboard.
+            keyboard = null;
             _lockedSessionPid = TryReadSessionPid(machine);
+            DisableHostLedSync(vbox);
         }
         catch (Exception ex)
         {
@@ -820,17 +859,6 @@ public static class VictoriaVmPointer
             {
                 view.Mouse = null;
                 view.MousePresent = false;
-            }
-
-            try
-            {
-                dynamic liveKeyboard = console.Keyboard;
-                if (liveKeyboard is not null)
-                    view.Keyboard = liveKeyboard;
-            }
-            catch
-            {
-                view.Keyboard = null;
             }
         }
         catch
@@ -943,6 +971,7 @@ public static class VictoriaVmPointer
         ref dynamic? vbox, ref dynamic? session, ref dynamic? mouse, ref dynamic? keyboard)
     {
         _lockedSessionPid = null;
+        _lastConsoleCheckTicks = 0;
         mouse = null;
         keyboard = null;
         Release(ref session, ref vbox);

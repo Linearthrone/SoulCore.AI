@@ -4,12 +4,11 @@ using House.ChatDesktop.Services;
 namespace House.ChatDesktop.Controls;
 
 /// <summary>
-/// Win32 layered children of the SetParent'd VirtualBox HWND. The full-size
-/// input window uses LWA_ALPHA=1 (nearly invisible) so VirtualBox's GPU surface
-/// still shows through — color-key magenta over D3D often painted a solid blank
-/// pane. It still receives operator clicks, wheel, and keyboard focus. Clicks go
-/// through IMouse.putMouseEventAbsolute and keys through IKeyboard.putScancode.
-/// Cursor/badge siblings stay color-keyed above that input window.
+/// Win32 children of the SetParent'd VirtualBox HWND. The full-size input
+/// window has no redirection bitmap, so the GPU surface shows through and the
+/// click still lands here instead of on VirtualBox (which strobes the lock
+/// lights and does not forward the button). Cursor/badge siblings stay
+/// color-keyed above that input window.
 /// </summary>
 public readonly record struct HerScreenPointerSample(
     int X,
@@ -84,6 +83,7 @@ public sealed class HerScreenHwndOverlay : IDisposable
         }
 
         SyncToParent();
+        InstallReorderHook();
     }
 
     private nint CreateOverlayWindow(
@@ -113,11 +113,9 @@ public sealed class HerScreenHwndOverlay : IDisposable
             return 0;
 
         SetWindowLongPtr(hwnd, GwlpUserData, GCHandle.ToIntPtr(_selfHandle));
-        // Input catcher: alpha=1 keeps hit-testing but does not blank the VM GPU.
-        // Cursor/badge: color-key magenta so only the painted glyph shows.
-        if (useNearInvisibleAlpha)
-            _ = SetLayeredWindowAttributes(hwnd, 0, InputOverlayAlpha, LwaAlpha);
-        else
+        // Input catcher has no redirection bitmap, so there is nothing to color-key.
+        // Cursor/badge stay layered and color-keyed.
+        if (!useNearInvisibleAlpha)
             _ = SetLayeredWindowAttributes(hwnd, ColorKeyMagenta, 0, LwaColorKey);
         return hwnd;
     }
@@ -136,9 +134,18 @@ public sealed class HerScreenHwndOverlay : IDisposable
     {
         if (!OperatingSystem.IsWindows())
             return;
-        Raise(_inputHwnd);
-        Raise(_cursorHwnd);
-        Raise(_badgeHwnd);
+        if (Interlocked.Exchange(ref _raising, 1) == 1)
+            return;
+        try
+        {
+            Raise(_inputHwnd);
+            Raise(_cursorHwnd);
+            Raise(_badgeHwnd);
+        }
+        finally
+        {
+            _raising = 0;
+        }
     }
 
     /// <summary>Cursor tip (hotspot) in parent client pixels.</summary>
@@ -187,6 +194,7 @@ public sealed class HerScreenHwndOverlay : IDisposable
         _parent = 0;
         _buttons = 0;
         _heldKeys.Clear();
+        RemoveReorderHook();
         if (_selfHandle.IsAllocated)
             _selfHandle.Free();
     }
@@ -198,6 +206,50 @@ public sealed class HerScreenHwndOverlay : IDisposable
         SetWindowLongPtr(hwnd, GwlpUserData, nint.Zero);
         _ = DestroyWindow(hwnd);
         hwnd = 0;
+    }
+
+    private int _raising;
+    private static nint _reorderHook;
+    private static HerScreenHwndOverlay? _reorderOwner;
+    private static readonly WinEventProc ReorderProcKeepAlive = OnReorder;
+
+    private void InstallReorderHook()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        _reorderOwner = this;
+        if (_reorderHook != 0)
+            return;
+        _reorderHook = SetWinEventHook(
+            EventObjectReorder,
+            EventObjectReorder,
+            nint.Zero,
+            ReorderProcKeepAlive,
+            0,
+            0,
+            WinEventOutOfContext);
+    }
+
+    private static void RemoveReorderHook()
+    {
+        if (_reorderHook == 0)
+            return;
+        _ = UnhookWinEvent(_reorderHook);
+        _reorderHook = 0;
+        _reorderOwner = null;
+    }
+
+    private static void OnReorder(
+        nint hook, uint eventType, nint hwnd, int idObject, int idChild, uint eventThread, uint eventTime)
+    {
+        var overlay = _reorderOwner;
+        if (overlay is null || overlay._parent == 0 || hwnd == 0)
+            return;
+        if (hwnd == overlay._inputHwnd || hwnd == overlay._cursorHwnd || hwnd == overlay._badgeHwnd)
+            return;
+        if (GetParent(hwnd) != overlay._parent)
+            return;
+        overlay.RaiseAboveSiblings();
     }
 
     private static void Raise(nint hwnd)
@@ -340,7 +392,7 @@ public sealed class HerScreenHwndOverlay : IDisposable
         if (w <= 1 || h <= 1)
             return;
 
-        // Input catcher: do not paint (LWA_ALPHA=1). Magenta fill over D3D blanked Her screen.
+        // Input catcher has no bitmap of its own. A magenta fill over D3D blanked Her screen.
         if (hwnd == _inputHwnd)
             return;
 
@@ -684,9 +736,8 @@ public sealed class HerScreenHwndOverlay : IDisposable
     private const int WsClipSiblings = 0x04000000;
     private const int WsTabStop = 0x00010000;
     private const uint LwaColorKey = 0x00000001;
-    private const uint LwaAlpha = 0x00000002;
-    /// <summary>Nearly invisible but still hit-testable (classic layered click-catcher).</summary>
-    private const byte InputOverlayAlpha = 1;
+    private const uint EventObjectReorder = 0x8004;
+    private const uint WinEventOutOfContext = 0;
     private const uint SwpNoMove = 0x0002;
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoActivate = 0x0010;
@@ -751,6 +802,20 @@ public sealed class HerScreenHwndOverlay : IDisposable
     }
 
     private delegate nint WndProc(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    private delegate void WinEventProc(
+        nint hWinEventHook, uint eventType, nint hwnd, int idObject, int idChild, uint eventThread, uint eventTime);
+
+    [DllImport("user32.dll")]
+    private static extern nint SetWinEventHook(
+        uint eventMin, uint eventMax, nint hmodWinEventProc, WinEventProc proc,
+        uint idProcess, uint idThread, uint dwFlags);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnhookWinEvent(nint hWinEventHook);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetParent(nint hWnd);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern ushort RegisterClass(ref WNDCLASS lpWndClass);

@@ -50,7 +50,8 @@ public sealed class DesktopScreenshotTool : ITool
             "REQUIRED before claiming you looked at the VM screen or before desktop_click on in-page UI. " +
             "list_desktop_windows alone is titles/bounds — not vision. " +
             "Prefer browser_click_text for labeled buttons when it works; otherwise desktop_click from the image. " +
-            "Do not call this after every click — once per look is enough.",
+            "The image is the visible window, not the whole page. " +
+            "Do not call this after every click. Do call it again after you scroll or after a page finishes loading.",
         Parameters: ParametersSchema);
 
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)

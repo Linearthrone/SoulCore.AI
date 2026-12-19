@@ -41,6 +41,7 @@ public static class LeisureTools
         "vscode_open",
         "email_send",
         "email_delete",
+        "email_purge",
         "email_draft",
         "mt4_order",
         "mt4_close",

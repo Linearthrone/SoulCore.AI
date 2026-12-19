@@ -5,7 +5,7 @@ from: LinearThrone
 via: PM-01
 status: locked
 created: 2026-11-19
-related: docs/agents/unexecuted_proposals/chronology-and-felt-persistence.md
+related: docs/archive/proposals/chronology-and-felt-persistence.md
 ---
 
 # PROP-18 — Kurt Q1–Q4 lock

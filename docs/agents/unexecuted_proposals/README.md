@@ -2,6 +2,8 @@
 
 Structured briefs produced by **TT-01 (Thinktank Facilitator)** before PM-01 execution planning.
 
+Live hold as of **2026-12-19**: `victoria-mind-path.md` (PROP-20). Other briefs and mockups are in `docs/archive/proposals/`.
+
 ## Purpose
 
 - Park explored ideas that are **not yet** turned into execution tickets
@@ -22,7 +24,7 @@ Structured briefs produced by **TT-01 (Thinktank Facilitator)** before PM-01 exe
 
 **Single source of truth:** [`../PROP_NUMBERING.md`](../PROP_NUMBERING.md)
 
-Do **not** maintain a second PROP table here — it drifts. Next free `N` and active subjects live only in `PROP_NUMBERING.md`.
+Do **not** maintain a second PROP table here — it drifts. Next free `N`, next TASK id, and active subjects live only in `PROP_NUMBERING.md`. TINA and TT-01 both read that file, plus `tasks/`, `reports/`, and the archive folders, before minting.
 
 Slug from the **need or want** (lowercase kebab-case):
 
@@ -65,10 +67,10 @@ When PM sends `to-TT01` because a ticket cannot complete, TT writes a proposal h
 
 | Path | Use |
 | --- | --- |
-| `docs/agents/PROP_NUMBERING.md` | PROP registry + rules (canonical) |
+| `docs/agents/PROP_NUMBERING.md` | PROP + TASK registry + rules (canonical; TINA and TT-01) |
 | `docs/agents/tasks/` | Active execution tickets |
 | `docs/archive/tasks/` | Completed / superseded tickets |
 | `docs/agents/reports/` | Active role completion reports |
 | `docs/handbook/` | Architecture source of truth (not tickets) |
 | `Agents/TT-01.md` | Thinktank role definition |
-| `Agents/PM-01-EN.md` | PM receives sent proposals (`PM-01.md` is a stub → EN) |
+| `Agents/TINA-01.md` | TINA (PM-01) receives sent proposals (`PM-01.md` is a stub → TINA) |

@@ -20,7 +20,7 @@ updated: 2026-07-22
 
 1. `Agents/SLOP-01.md` â€” This file (role definition)
 2. `Agents/PM-01-Work-Standards.md` â€” Handoff and post-QA chain (Â§5 / Â§9 / Â§10)
-3. `Agents/PM-01-EN.md` â€” PM selection guide and archive rules
+3. `Agents/TINA-01.md` — TINA selection guide and archive rules
 4. `docs/agents/tasks/` â€” Pending slop audit tickets (`to-SLOP01`)
 5. Cursor skill `deslop` (when available) â€” style-slop focus areas
 

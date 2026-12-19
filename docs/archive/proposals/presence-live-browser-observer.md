@@ -2,7 +2,8 @@
 type: proposal
 status: draft
 tt_id: TT-01
-prop_id: PROP-14-presence-live-browser-observer
+prop_id: unnumbered-draft-presence-live-browser-observer
+collision_note: PROP-14 is owned by victoria-browser-live-cursor-pane. This draft must not mint PROP-14.
 created: 2026-09-30
 updated: 2026-09-30
 title: Presence Her screen must show Victoria's live browser with a real clickable cursor

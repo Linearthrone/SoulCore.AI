@@ -186,6 +186,8 @@ public static class HerScreenOverlayWin32
     public const int WsExNoActivate = 0x08000000;
     public const int WsExToolWindow = 0x00000080;
 
+    public const int WsExNoRedirectionBitmap = 0x00200000;
+
     public static int WithClickThrough(int exStyle) =>
         exStyle | WsExTransparent | WsExLayered | WsExNoActivate | WsExToolWindow;
 
@@ -200,9 +202,12 @@ public static class HerScreenOverlayWin32
     public static int ChildOverlayExStyle => WsExLayered | WsExNoActivate;
 
     /// <summary>
-    /// Full-size input child. WS_EX_NOACTIVATE is left off so a click can
-    /// move keyboard focus here; otherwise every key stays in the chat box.
-    /// WS_EX_TRANSPARENT stays off so the child still receives the click.
+    /// Full-size input child. Not layered and not click-through: a layered
+    /// child with alpha 1 lets the click fall through to the VirtualBox window,
+    /// which then strobes Num Lock / Scroll Lock and never forwards the button
+    /// into the guest. <c>WS_EX_NOREDIRECTIONBITMAP</c> has no pixels of its own,
+    /// so the VM still shows through, and the child still receives the click.
+    /// <c>WS_EX_NOACTIVATE</c> stays off so a click can take keyboard focus.
     /// </summary>
-    public static int InputOverlayExStyle => WsExLayered;
+    public static int InputOverlayExStyle => WsExNoRedirectionBitmap;
 }

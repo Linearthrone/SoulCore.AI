@@ -2,8 +2,9 @@
 type: pm-decision
 from: PM-01 (TINA device-side)
 created: 2026-09-16
-prop_id: PROP-12
+prop_id: PROP-12-cua-playwright-decision-note
 title: CUA vs Playwright — locked working stack
+collision_note: Not a second PROP-12. Canonical PROP-12 is presence-resizable-shell. See docs/agents/PROP_NUMBERING.md.
 status: decided-and-shipping
 ---
 

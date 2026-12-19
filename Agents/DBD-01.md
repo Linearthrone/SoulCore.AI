@@ -19,7 +19,7 @@ updated: 2026-09-03
 
 1. `docs/handbook/architecture/memory-charter.md`
 2. `Agents/DBD-01.md` — This file
-3. `Agents/PM-01-Work-Standards.md`
+3. `Agents/TINA-01.md` + `Agents/PM-01-Work-Standards.md`
 4. `docs/agents/tasks/` — Pending `to-DBD01`
 5. `SoulCore/SoulCore.Memory/` — Schema / store code
 

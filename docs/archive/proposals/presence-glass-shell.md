@@ -7,7 +7,7 @@ updated: 2026-11-19
 title: Presence glass shell — S26 Ultra slab, drawers, radial status
 need: Replace the wide brushed-metal Presence mess with a portrait glass slab, edge drawers, honest status orb, and operator work/calendar surfaces
 prop_id: PROP-22
-mockup: docs/agents/unexecuted_proposals/assets/prop22/
+mockup: docs/archive/proposals/assets/prop22/
 pm_tickets:
   - PROP-22.1-PM01-to-DBD01
   - PROP-22.2-PM01-to-BED01
@@ -115,7 +115,7 @@ Intentionally off (`enabled=false`, no mailbox, CUA unchecked) = dim off, not a 
 
 ## 4. Mockups
 
-`docs/agents/unexecuted_proposals/assets/prop22/` — boards 01–06.
+`docs/archive/proposals/assets/prop22/` — boards 01–06.
 
 ## 5. Suggested PM handoff
 

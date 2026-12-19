@@ -26,6 +26,11 @@ public sealed class OpenAiCompatVisionDescribeClient : IVisionDescribeClient
         "Describe this screenshot concretely: visible text (headings, buttons, links, " +
         "labels, input placeholders, errors), layout, and what to do next. " +
         "Guest coordinates origin is top-left (0,0). Prefer quoting exact button/link labels. " +
+        "This image is only the pixels currently on screen, not the whole page. " +
+        "If a line, card, or button is cut off at the bottom or side, say CUT OFF and that more is outside the frame. " +
+        "Do not say the page, lesson, or a section ends there. " +
+        "Do not say a review, quiz, or button is absent unless you can see blank space after the last content. " +
+        "If the page is still loading, say LOADING. " +
         "If the image is blank, corrupted, or unreadable, say so explicitly.";
 
     private readonly HttpClient _http;

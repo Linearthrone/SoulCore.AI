@@ -160,6 +160,8 @@ public class DesktopToolIntentTests
         Assert.Contains("When Kayleigh gives click", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains("browser_click_text-only limitation", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains("Do not wait for a second permission", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains(ComputerUseGuidance.ViewportRule, ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains("not the whole page", ComputerUseGuidance.Block, StringComparison.Ordinal);
     }
 
     [Fact]

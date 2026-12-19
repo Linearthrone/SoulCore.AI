@@ -9,6 +9,7 @@ public class EmailToolIntentTests
     [InlineData("check your inbox", "email_inbox")]
     [InlineData("what's in my inbox?", "email_inbox")]
     [InlineData("sort my email", "email_inbox")]
+    [InlineData("clean up my inbox", "email_inbox")]
     [InlineData("go through victoria's email", "email_inbox")]
     [InlineData("list email accounts", "email_accounts")]
     [InlineData("which mailboxes do you have?", "email_accounts")]

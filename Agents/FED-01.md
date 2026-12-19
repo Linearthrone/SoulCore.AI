@@ -19,7 +19,7 @@ updated: 2026-09-03
 
 1. `docs/handbook/` — Architecture SoT
 2. `Agents/FED-01.md` — This file
-3. `Agents/PM-01-Work-Standards.md`
+3. `Agents/TINA-01.md` + `Agents/PM-01-Work-Standards.md`
 4. `docs/agents/tasks/` — Pending `to-FED01`
 5. `docs/handbook/architecture/clients.md`
 
@@ -39,7 +39,7 @@ updated: 2026-09-03
 
 **Owns:** Avalonia ChatDesktop, Android Link UI/client code.
 
-**Does not own:** Host APIs / tools → **BED-01**; SQLite schema → **DBD-01**; security policy → **SEC-01**; ops → **OPS-***; QA gates → **QA-01**; UE → **REX-01**.
+**Does not own:** Host APIs / tools → **BED-01**; SQLite schema → **DBD-01**; security policy → **SEC-01**; cross-cutting UI+Host tickets → **MARK-01**; ops → **OPS-***; QA gates → **QA-01**; UE → **REX-01**.
 
 ### Red lines
 

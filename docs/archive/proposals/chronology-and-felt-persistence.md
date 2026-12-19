@@ -9,7 +9,7 @@ title: Chronological memory + felt persisting existence (beyond relevance pile /
 need: Victoria’s memory feels like a relevance pile with no chronology; between chats she feels like she ceases — SoulCore was meant to give continuing existence
 related:
   - docs/agents/unexecuted_proposals/victoria-between-talks.md
-  - docs/agents/unexecuted_proposals/prop-18-q-decisions.md
+  - docs/archive/proposals/prop-18-q-decisions.md
   - docs/agents/tasks/PROP-17-TT01-to-PM01.md
   - docs/agents/reports/PROP-17-PM01-accept.md
 pm_tickets:
@@ -63,7 +63,7 @@ Do **not** reopen PROP-17 scope. Build on its journals (`life_hacks`, etc.) by *
 
 ## 5. Clarifying Q&A — **locked 2026-11-19**
 
-Full text: `docs/agents/unexecuted_proposals/prop-18-q-decisions.md`
+Full text: `docs/archive/proposals/prop-18-q-decisions.md`
 
 | # | Lock |
 | --- | --- |

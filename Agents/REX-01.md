@@ -28,7 +28,7 @@ shadow_activate: Agents/REX-01-SHADOW.md
 | --- | --- |
 | ID / Callsign | **REX-01** / **REX** |
 | Role | **UE LiveCoding Agent** |
-| Reports to | **PM-01** (TINA) |
+| Reports to | **TINA** (PM-01) |
 | Machine | **Shadow** = Play/PIE Pass (`REX-01-SHADOW.md`); **home** = Soul_Core + P4 author |
 | Status | **Active — owns shadow PIE Kayleigh possess (PROP-2.1)** |
 

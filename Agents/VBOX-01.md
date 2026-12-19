@@ -22,7 +22,7 @@ status: active
 | Field | Value |
 | --- | --- |
 | ID / Callsign | **VBOX-01** / **VBOX** |
-| Reports to | **PM-01** (TINA) for tickets; operator for live VM ops |
+| Reports to | **TINA** (PM-01) for tickets; operator for live VM ops |
 | Host | Windows · `C:\Program Files\Oracle\VirtualBox\VBoxManage.exe` |
 | Canonical VM | **`KsDevice`** `{c8c761eb-1f91-4b74-a89f-428926371eb4}` |
 | Guest user | `ksdevice` |

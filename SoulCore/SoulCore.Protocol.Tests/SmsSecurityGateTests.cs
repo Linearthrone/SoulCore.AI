@@ -85,6 +85,7 @@ public class SmsSecurityGateTests
     [InlineData("email_send")]
     [InlineData("email_draft")]
     [InlineData("email_delete")]
+    [InlineData("email_purge")]
     [InlineData("mt4_order")]
     [InlineData("mt4_close")]
     [InlineData("mt4_modify")]

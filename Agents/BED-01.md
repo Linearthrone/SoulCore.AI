@@ -19,7 +19,7 @@ updated: 2026-09-03
 
 1. `docs/handbook/` — Architecture SoT (searchable via `docs-site/`)
 2. `Agents/BED-01.md` — This file
-3. `Agents/PM-01-Work-Standards.md` — Ticket / handoff standards
+3. `Agents/TINA-01.md` + `Agents/PM-01-Work-Standards.md` — Ticket / handoff standards
 4. `docs/agents/tasks/` — Pending `to-BED01` work
 5. `docs/agents/PROP_NUMBERING.md` — Active PROP registry
 
@@ -39,7 +39,7 @@ updated: 2026-09-03
 
 **Owns:** `SoulCore/**` (Host, Inference, Memory, Protocol, Config, Adapters) application logic.
 
-**Does not own:** Avalonia/Android UI → **FED-01**; schema-first SQLite migrations as primary work → **DBD-01**; security policy → **SEC-01**; production ops → **OPS-HOME/TAB**; formal QA → **QA-01**; UE LiveCoding → **REX-01**.
+**Does not own:** Avalonia/Android UI → **FED-01**; schema-first SQLite migrations as primary work → **DBD-01**; security policy → **SEC-01**; cross-cutting UI+Host tickets → **MARK-01**; production ops → **OPS-HOME/TAB**; formal QA → **QA-01**; UE LiveCoding → **REX-01**.
 
 ### Red lines
 

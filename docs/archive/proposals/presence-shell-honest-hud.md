@@ -10,7 +10,7 @@ sent_at: 2026-08-19
 prop_id: PROP-4
 pm_intake: docs/agents/tasks/PROP-4-TT01-to-PM01.md
 environment: TINA-main
-mockup: docs/agents/unexecuted_proposals/assets/presence-lamp-drawer-closed-open.png
+mockup: docs/archive/proposals/assets/presence-lamp-drawer-closed-open.png
 ---
 
 # Presence shell — House drawer + installer
@@ -19,7 +19,7 @@ mockup: docs/agents/unexecuted_proposals/assets/presence-lamp-drawer-closed-open
 
 The desktop Presence app feels **flat** and **badly organized**: meaningless chrome, too much intern copy, services that don’t match how operator thinks. He **loves both rail and drawer; locked: drawer.** He also needs this to ship as a **normal Windows app**: **installer + icon** (Start menu / desktop), and when there are updates either **notify to update** or **auto-update then notify** that it was updated.
 
-**Drawer mockup (closed vs open):** `docs/agents/unexecuted_proposals/assets/presence-lamp-drawer-closed-open.png`
+**Drawer mockup (closed vs open):** `docs/archive/proposals/assets/presence-lamp-drawer-closed-open.png`
 
 HUD mood **does not follow chat** (stuck **excited** while she was pissed). Bottom “status” dumps SoulLoop *“recall the recent thread and weave it into presence.”* Status should be **what she is doing now**; idle ≠ always sleeping, but **persistent existence** when he isn’t talking. Short **state + activity**.
 
@@ -81,7 +81,7 @@ Later, labeled. First: stop `loop.want` from owning HUD; persist `emotion.snapsh
 
 ## 6. Recommended Route
 
-**Honesty, then House drawer, then material, plus a real Windows install.** Layout **C + B (drawer locked; rail parked).** Mockup: `docs/agents/unexecuted_proposals/assets/presence-lamp-drawer-closed-open.png`
+**Honesty, then House drawer, then material, plus a real Windows install.** Layout **C + B (drawer locked; rail parked).** Mockup: `docs/archive/proposals/assets/presence-lamp-drawer-closed-open.png`
 
 0. **OPS/FED installer:** `.ico` + Start menu/desktop shortcut; pack as a real installer (Velopack / MSIX / WiX — PM picks). Updates: **auto-apply then toast “Presence updated”** preferred.
 1. **FED+BED data:** Mood ← `emotion.snapshot` only. Activity ← Host `currentActivity` (last tool / LastAction / in-chat / “with herself”), not want slogans. Idle ≠ Sleeping unless she is actually at rest; silent operator ≠ empty existence.
@@ -131,5 +131,5 @@ Still open (do not block drawer):
 - **BED-01** — `currentActivity`; stop HUD from `loop.want`.
 - **SEC-01** — signed updates if auto; two sight dirs; confirm Host stop.
 - **QA-01** — install like a normal app; update toast; drawer pip; dump ≠ memories.
-- **Mockup (send with tickets):** `docs/agents/unexecuted_proposals/assets/presence-lamp-drawer-closed-open.png`
+- **Mockup (send with tickets):** `docs/archive/proposals/assets/presence-lamp-drawer-closed-open.png`
 - Parallel to 193/194/195 — do not stall UE/DIGITS.

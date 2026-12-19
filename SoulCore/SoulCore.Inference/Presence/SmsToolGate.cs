@@ -46,6 +46,7 @@ public static class SmsToolGate
         "email_send",
         "email_draft",
         "email_delete",
+        "email_purge",
         "mt4_order",
         "mt4_close",
         "mt4_modify",

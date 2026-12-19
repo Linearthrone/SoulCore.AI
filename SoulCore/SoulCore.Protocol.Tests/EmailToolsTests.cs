@@ -21,6 +21,7 @@ public class EmailToolsTests
         "email_file",
         "email_mark",
         "email_delete",
+        "email_purge",
         "email_send"
     };
 
@@ -164,6 +165,39 @@ public class EmailToolsTests
         Assert.True(result.Success);
         Assert.Contains("deleted", result.Content, StringComparison.Ordinal);
         Assert.Null(await bridge.GetAsync("personal", "p1", "INBOX"));
+    }
+
+    [Fact]
+    public async Task Purge_Unconfirmed_AsksOnce_NoBridgeCall()
+    {
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        var result = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1","p2"],"confirmed":true}"""));
+        Assert.False(result.Success);
+        Assert.Contains("one yes covers", result.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(bridge.Calls);
+        Assert.Equal(OperatorConsentGate.EmailPurge, consent.PendingScope);
+    }
+
+    [Fact]
+    public async Task Purge_StandingYes_TrashesBatch_AndSecondCallDoesNotAsk()
+    {
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        consent.NotePending(OperatorConsentGate.EmailPurge);
+        Assert.True(consent.TryGrantFromUserText("yes"));
+        await bridge.MarkAsync("personal", "p2", seen: null, flagged: true, folder: "INBOX");
+
+        var first = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1","p2"]}"""));
+        Assert.True(first.Success);
+        Assert.Contains("trashed 1", first.Content, StringComparison.Ordinal);
+        Assert.Contains("skipped 1 flagged", first.Content, StringComparison.Ordinal);
+        Assert.Null(await bridge.GetAsync("personal", "p1", "INBOX"));
+        Assert.NotNull(await bridge.GetAsync("personal", "p2", "INBOX"));
+
+        var second = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p2"]}"""));
+        Assert.True(second.Success);
+        Assert.Contains("trashed 0", second.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("confirm junk sweep", second.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.NotNull(await bridge.GetAsync("personal", "p2", "INBOX"));
     }
 
     [Fact]
@@ -312,6 +346,7 @@ public class EmailToolsTests
             new EmailFileTool(bridge, options, access),
             new EmailMarkTool(bridge, options, access),
             new EmailDeleteTool(bridge, options, access, consent),
+            new EmailPurgeTool(bridge, options, access, consent),
             new EmailSendTool(bridge, options, access, consent)
         };
 

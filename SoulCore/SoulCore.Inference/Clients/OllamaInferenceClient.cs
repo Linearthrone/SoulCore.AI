@@ -1009,7 +1009,8 @@ public sealed class OllamaInferenceClient : IInferenceClient
             (string.IsNullOrWhiteSpace(clickScaleHint) ? "" : clickScaleHint.Trim() + " ") +
             "Look at the image before clicking. For labeled controls (Login, Sign in, links, inputs) " +
             "prefer browser_snapshot / browser_click_text / browser_fill. " +
-            "desktop_click x,y uses the guest framebuffer grid from the scale note above — never a window center for in-page UI.";
+            "desktop_click x,y uses the guest framebuffer grid from the scale note above — never a window center for in-page UI. " +
+            ComputerUseGuidance.ViewportRule;
         if (!string.IsNullOrWhiteSpace(sidecarDescription))
         {
             hint +=
