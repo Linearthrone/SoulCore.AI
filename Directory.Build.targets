@@ -1,0 +1,118 @@
+<Project>
+  <!-- Resolve ImageSharp license before SixLabors_ValidateLicense.
+       Full license strings contain ';', so materialize to a file and set
+       SixLaborsLicenseFile instead of assigning SixLaborsLicenseKey. -->
+  <UsingTask
+    TaskName="SoulCoreResolveSixLaborsLicense"
+    TaskFactory="RoslynCodeTaskFactory"
+    AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <RepoRoot ParameterType="System.String" Required="true" />
+      <ExistingLicenseFile ParameterType="System.String" />
+      <ResolvedLicenseFile ParameterType="System.String" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System" />
+      <Using Namespace="System.IO" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        ResolvedLicenseFile = ExistingLicenseFile ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(ResolvedLicenseFile) && File.Exists(ResolvedLicenseFile))
+        {
+            return true;
+        }
+
+        string ReadEnvFile(string path, string key)
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            foreach (var raw in File.ReadAllLines(path))
+            {
+                var line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#')
+                {
+                    continue;
+                }
+
+                if (line.Length > 0 && line[0] == '\uFEFF')
+                {
+                    line = line.TrimStart('\uFEFF').Trim();
+                }
+
+                var eq = line.IndexOf('=');
+                if (eq <= 0)
+                {
+                    continue;
+                }
+
+                var name = line.Substring(0, eq).Trim();
+                if (!string.Equals(name, key, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var value = line.Substring(eq + 1).Trim();
+                if (value.Length >= 2 &&
+                    ((value[0] == '"' && value[value.Length - 1] == '"') ||
+                     (value[0] == '\'' && value[value.Length - 1] == '\'')))
+                {
+                    value = value.Substring(1, value.Length - 2);
+                }
+
+                return string.IsNullOrWhiteSpace(value) ? null : value;
+            }
+
+            return null;
+        }
+
+        string FromEnv(string name)
+        {
+            var value = Environment.GetEnvironmentVariable(name);
+            return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        var license =
+            FromEnv("SixLaborsLicenseKey") ??
+            FromEnv("SIXLABORS_LICENSE_KEY") ??
+            FromEnv("SOULCORE_SIXLABORS_LICENSE_KEY") ??
+            ReadEnvFile(Path.Combine(RepoRoot, "SoulCore", ".env"), "SIXLABORS_LICENSE_KEY") ??
+            ReadEnvFile(Path.Combine(RepoRoot, "SoulCore", ".env"), "SOULCORE_SIXLABORS_LICENSE_KEY") ??
+            ReadEnvFile(Path.Combine(RepoRoot, ".env"), "SIXLABORS_LICENSE_KEY") ??
+            ReadEnvFile(Path.Combine(RepoRoot, ".env"), "SOULCORE_SIXLABORS_LICENSE_KEY");
+
+        if (string.IsNullOrWhiteSpace(license))
+        {
+            var rootLic = Path.Combine(RepoRoot, "sixlabors.lic");
+            var soulLic = Path.Combine(RepoRoot, "SoulCore", "sixlabors.lic");
+            if (File.Exists(rootLic))
+            {
+                ResolvedLicenseFile = rootLic;
+            }
+            else if (File.Exists(soulLic))
+            {
+                ResolvedLicenseFile = soulLic;
+            }
+
+            return true;
+        }
+
+        var materialized = Path.Combine(RepoRoot, "sixlabors.lic");
+        File.WriteAllText(materialized, license.Trim());
+        ResolvedLicenseFile = materialized;
+        return true;
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="SoulCore_ResolveSixLaborsLicense"
+          BeforeTargets="SixLabors_ValidateLicense"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <SoulCoreResolveSixLaborsLicense
+      RepoRoot="$(MSBuildThisFileDirectory)"
+      ExistingLicenseFile="$(SixLaborsLicenseFile)">
+      <Output TaskParameter="ResolvedLicenseFile" PropertyName="SixLaborsLicenseFile" />
+    </SoulCoreResolveSixLaborsLicense>
+  </Target>
+</Project>

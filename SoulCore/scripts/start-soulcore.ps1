@@ -317,7 +317,7 @@ if (Test-Path -LiteralPath $EnvFile) {
         $eq = $trimmed.IndexOf("=")
         if ($eq -lt 1) { continue }
         $key = $trimmed.Substring(0, $eq).Trim()
-        if ($key -notlike "SOULCORE_*") { continue }
+        if (($key -notlike "SOULCORE_*") -and ($key -ne "SIXLABORS_LICENSE_KEY") -and ($key -ne "SOULCORE_SIXLABORS_LICENSE_KEY")) { continue }
         $value = $trimmed.Substring($eq + 1).Trim()
         if (
             ($value.StartsWith('"') -and $value.EndsWith('"')) -or
@@ -330,7 +330,7 @@ if (Test-Path -LiteralPath $EnvFile) {
         Set-Item -Path "Env:$key" -Value $value
         $loadedCount++
     }
-    Write-Host "loaded/overwrote $loadedCount SOULCORE_* keys from .env (file wins over stale shell env)"
+    Write-Host "loaded/overwrote $loadedCount env keys from .env (file wins over stale shell env)"
 } else {
     Write-Host ".env not found at $EnvFile (skipping SOULCORE_* load)"
 }

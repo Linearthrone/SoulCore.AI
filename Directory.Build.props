@@ -6,15 +6,12 @@
   </PropertyGroup>
 
   <!-- SixLabors.ImageSharp 3.2+ requires a license for Release (Debug warns only).
-       Map env / gitignored file → MSBuild; never commit keys or *.lic contents.
-       Env: SixLaborsLicenseKey (native) or SIXLABORS_LICENSE_KEY.
-       File: repo-root or SoulCore/sixlabors.lic (gitignored). -->
-  <PropertyGroup>
-    <SixLaborsLicenseKey Condition="'$(SixLaborsLicenseKey)' == '' and '$(SIXLABORS_LICENSE_KEY)' != ''">$(SIXLABORS_LICENSE_KEY)</SixLaborsLicenseKey>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(SixLaborsLicenseKey)' == '' and '$(SixLaborsLicenseFile)' == ''">
+       Directory.Build.targets loads the full license string from env or gitignored
+       SoulCore/.env, then points SixLaborsLicenseFile at a gitignored sixlabors.lic.
+       Never commit keys, .env, or *.lic contents. -->
+  <PropertyGroup Condition="'$(SixLaborsLicenseFile)' == ''">
     <SixLaborsLicenseFile Condition="Exists('$(MSBuildThisFileDirectory)sixlabors.lic')">$(MSBuildThisFileDirectory)sixlabors.lic</SixLaborsLicenseFile>
-    <SixLaborsLicenseFile Condition="'$(SixLaborsLicenseFile)' == '' and Exists('$(MSBuildThisFileDirectory)SoulCore\sixlabors.lic')">$(MSBuildThisFileDirectory)SoulCore\sixlabors.lic</SixLaborsLicenseFile>
+    <SixLaborsLicenseFile Condition="'$(SixLaborsLicenseFile)' == '' and Exists('$(MSBuildThisFileDirectory)SoulCore/sixlabors.lic')">$(MSBuildThisFileDirectory)SoulCore/sixlabors.lic</SixLaborsLicenseFile>
   </PropertyGroup>
 
   <!-- run_test_sandbox sets these so a fix compiles away from the host bin,

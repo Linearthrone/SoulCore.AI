@@ -173,7 +173,8 @@ Do not enable non-loopback binds. Full 24h soak requires an explicit product gat
 Never commit tokens. Use:
 
 - Local file: `SoulCore/.env` (gitignored; copy from `.env.example`) — Host loads `SOULCORE_*` keys into process env before config bind; existing shell env wins
-- Environment: `SOULCORE_A2E_TOKEN`, `SOULCORE_HERMES_API_KEY`, `SOULCORE_HF_TOKEN`, `SOULCORE_COMPANION_API_TOKEN`, `SOULCORE_VBOX_GUEST_PASS` (Ubuntu guest login for KsDevice guestcontrol)
+- Six Labors ImageSharp Release builds: put the **full** `sixlabors.lic` contents in `SoulCore/.env` as `SIXLABORS_LICENSE_KEY`. `Directory.Build.targets` reads it at build time. A gitignored `sixlabors.lic` still works as a fallback. CI uses the GitHub Actions secret of the same name.
+- Environment: `SOULCORE_A2E_TOKEN`, `SOULCORE_HERMES_API_KEY`, `SOULCORE_HF_TOKEN`, `SOULCORE_COMPANION_API_TOKEN`, `SOULCORE_VBOX_GUEST_PASS` (Ubuntu guest login for KsDevice guestcontrol), `SIXLABORS_LICENSE_KEY`
 - Or: `dotnet user-secrets` on `SoulCore.Host` in Development
 
 Guestcontrol smoke test (no password printed):
