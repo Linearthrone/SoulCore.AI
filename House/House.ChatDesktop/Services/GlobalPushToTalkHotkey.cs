@@ -14,13 +14,20 @@ public sealed class GlobalPushToTalkHotkey : IDisposable
     private const int WmSysKeyDown = 0x0104;
     private const int WmSysKeyUp = 0x0105;
     private const int WmQuit = 0x0012;
+    private const int VkShift = 0x10;
     private const int VkControl = 0x11;
     private const int VkMenu = 0x12;
-    private const int VkShift = 0x10;
+    private const int VkLShift = 0xA0;
+    private const int VkRShift = 0xA1;
+    private const int VkLControl = 0xA2;
+    private const int VkRControl = 0xA3;
+    private const int VkLMenu = 0xA4;
+    private const int VkRMenu = 0xA5;
     private const int VkLWin = 0x5B;
     private const int VkRWin = 0x5C;
 
     private readonly object _gate = new();
+    private readonly HashSet<int> _down = new();
     private Thread? _thread;
     private volatile bool _running;
     private IntPtr _hook;
@@ -131,11 +138,31 @@ public sealed class GlobalPushToTalkHotkey : IDisposable
             _thread = null;
             _hook = IntPtr.Zero;
             _chordDown = false;
+            _down.Clear();
             _win32ThreadId = 0;
         }
     }
 
     public void Dispose() => Stop();
+
+    /// <summary>
+    /// Apply one hook transition and re-evaluate the chord. Used by the LL hook
+    /// (vkCode is current for this event) and by unit tests on any OS.
+    /// </summary>
+    internal void ApplyHookKey(int vkCode, bool keyDown)
+    {
+        if (BitForVk(vkCode) is null)
+            return;
+
+        lock (_gate)
+        {
+            if (keyDown)
+                _down.Add(vkCode);
+            else
+                _down.Remove(vkCode);
+            EvaluateChordUnlocked();
+        }
+    }
 
     private void HookThreadMain()
     {
@@ -175,19 +202,22 @@ public sealed class GlobalPushToTalkHotkey : IDisposable
             {
                 var info = Marshal.PtrToStructure<KbdLlHookStruct>(lParam);
                 if ((info.flags & 0x10) == 0) // not LLKHF_INJECTED
-                    EvaluateChord();
+                {
+                    var down = msg is WmKeyDown or WmSysKeyDown;
+                    ApplyHookKey(info.vkCode, down);
+                }
             }
         }
 
         return CallNextHookEx(_hook, nCode, wParam, lParam);
     }
 
-    private void EvaluateChord()
+    private void EvaluateChordUnlocked()
     {
-        var down = ReadModifiers();
-        var active = _required != ModifierMask.None && (down & _required) == _required;
+        var held = ReadModifiersUnlocked();
+        var active = _required != ModifierMask.None && (held & _required) == _required;
         // Extra modifiers beyond the chord must not be held.
-        if ((down & ~_required) != ModifierMask.None)
+        if ((held & ~_required) != ModifierMask.None)
             active = false;
 
         if (active && !_chordDown)
@@ -204,17 +234,26 @@ public sealed class GlobalPushToTalkHotkey : IDisposable
         }
     }
 
-    private static ModifierMask ReadModifiers()
+    private ModifierMask ReadModifiersUnlocked()
     {
         ModifierMask mask = ModifierMask.None;
-        if (IsKeyDown(VkControl)) mask |= ModifierMask.Ctrl;
-        if (IsKeyDown(VkMenu)) mask |= ModifierMask.Alt;
-        if (IsKeyDown(VkShift)) mask |= ModifierMask.Shift;
-        if (IsKeyDown(VkLWin) || IsKeyDown(VkRWin)) mask |= ModifierMask.Win;
+        foreach (var vk in _down)
+        {
+            if (BitForVk(vk) is { } bit)
+                mask |= bit;
+        }
+
         return mask;
     }
 
-    private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+    internal static ModifierMask? BitForVk(int vk) => vk switch
+    {
+        VkControl or VkLControl or VkRControl => ModifierMask.Ctrl,
+        VkMenu or VkLMenu or VkRMenu => ModifierMask.Alt,
+        VkShift or VkLShift or VkRShift => ModifierMask.Shift,
+        VkLWin or VkRWin => ModifierMask.Win,
+        _ => null
+    };
 
     [Flags]
     public enum ModifierMask
@@ -262,9 +301,6 @@ public sealed class GlobalPushToTalkHotkey : IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr GetModuleHandle(string? lpModuleName);
-
-    [DllImport("user32.dll")]
-    private static extern short GetAsyncKeyState(int vKey);
 
     [DllImport("user32.dll")]
     private static extern int GetMessage(out Msg lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);

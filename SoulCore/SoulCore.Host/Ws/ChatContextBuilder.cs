@@ -5,6 +5,7 @@ using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
+using SoulCore.Host.Companion;
 using SoulCore.Host.Growth;
 using SoulCore.Host.Loop;
 using SoulCore.Inference.Clients;
@@ -415,9 +416,12 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         }
 
         // Soft fallback when the transcript is empty (tests / first boot).
-        // datedMemories already omit SoulLoop reflections via RecallRecentDatedAsync.
+        // Restrict to chat/SMS human exchanges — observation notes and reflections
+        // are not "last talked" contact.
         return VictoriaMindBlock.NewestContactUtc(
-            datedMemories.Select(m => (string?)m.OccurredAt));
+            datedMemories
+                .Where(m => VictoriaMindBlockBuilder.IsHumanContactEpisode(m.Content))
+                .Select(m => (string?)m.OccurredAt));
     }
 
     private async Task<(string Preamble, string? Label)> LoadEmotionPreambleAndLabelSafeAsync(

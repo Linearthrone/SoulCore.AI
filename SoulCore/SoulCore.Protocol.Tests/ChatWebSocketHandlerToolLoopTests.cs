@@ -1265,7 +1265,7 @@ public class ChatWebSocketHandlerToolLoopTests
         {
             if (_inbound.Count == 0)
             {
-                _state = WebSocketState.CloseReceived;
+                // Stay Open until the server CloseAsync so in-flight chat.send can still reply.
                 return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
             }
 
@@ -1273,7 +1273,8 @@ public class ChatWebSocketHandlerToolLoopTests
             if (msg.Length == 0)
             {
                 // Sentinel: signal close so RunAsync exits its receive loop.
-                _state = WebSocketState.CloseReceived;
+                // Leave State Open — a real client close handshake does not drop the socket
+                // until the server answers, and chat.send now finishes after this receive.
                 return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
             }
 

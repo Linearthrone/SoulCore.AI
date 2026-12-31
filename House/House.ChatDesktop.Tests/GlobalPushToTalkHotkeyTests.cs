@@ -27,4 +27,25 @@ public class GlobalPushToTalkHotkeyTests
         Assert.Equal(GlobalPushToTalkHotkey.ModifierMask.None, mask);
         Assert.False(string.IsNullOrWhiteSpace(error));
     }
+
+    [Fact]
+    public void ApplyHookKey_RaisesPressedOnTheSecondModifier_AndReleasedOnFirstUp()
+    {
+        using var hotkey = new GlobalPushToTalkHotkey();
+        var pressed = 0;
+        var released = 0;
+        hotkey.Pressed += () => pressed++;
+        hotkey.Released += () => released++;
+
+        hotkey.ApplyHookKey(0xA2, keyDown: true); // LCtrl
+        Assert.Equal(0, pressed);
+
+        hotkey.ApplyHookKey(0xA4, keyDown: true); // LAlt
+        Assert.Equal(1, pressed);
+        Assert.Equal(0, released);
+
+        hotkey.ApplyHookKey(0xA4, keyDown: false);
+        Assert.Equal(1, pressed);
+        Assert.Equal(1, released);
+    }
 }

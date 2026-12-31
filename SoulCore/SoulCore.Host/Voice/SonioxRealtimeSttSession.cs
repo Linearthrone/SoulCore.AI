@@ -40,8 +40,10 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
     private readonly ClientWebSocket _ws = new();
     private readonly CancellationTokenSource _cts = new();
     private readonly SonioxUtteranceAccumulator _utterance;
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
     private Task? _receiveLoop;
     private Task? _silenceLoop;
+    private TaskCompletionSource<bool>? _finalizeWait;
     private bool _started;
 
     public SonioxRealtimeSttSession(
@@ -72,7 +74,7 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
             enable_endpoint_detection = true
         });
         var bytes = Encoding.UTF8.GetBytes(start);
-        await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+        await SendLockedAsync(bytes, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
         _started = true;
         _receiveLoop = Task.Run(() => ReceiveLoopAsync(_cts.Token), CancellationToken.None);
         _silenceLoop = Task.Run(() => SilenceLoopAsync(_cts.Token), CancellationToken.None);
@@ -82,13 +84,45 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
     {
         if (!_started || _ws.State != WebSocketState.Open || pcmOrEncoded.Length == 0)
             return;
-        await _ws.SendAsync(pcmOrEncoded, WebSocketMessageType.Binary, true, cancellationToken)
+        await SendLockedAsync(pcmOrEncoded, WebSocketMessageType.Binary, cancellationToken)
             .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task FlushUtteranceAsync(CancellationToken cancellationToken = default)
     {
+        // PTT release can beat Soniox's last finals. Ask the server to finalize
+        // (session stays open) and wait for <fin> before dispatching.
+        if (_started && _ws.State == WebSocketState.Open)
+        {
+            var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _finalizeWait = wait;
+            try
+            {
+                // ~200ms of 16 kHz s16le silence so the model can close the utterance.
+                var silence = new byte[16000 * 2 / 5];
+                await SendLockedAsync(silence, WebSocketMessageType.Binary, cancellationToken)
+                    .ConfigureAwait(false);
+                var finalize = Encoding.UTF8.GetBytes("{\"type\":\"finalize\"}");
+                await SendLockedAsync(finalize, WebSocketMessageType.Text, cancellationToken)
+                    .ConfigureAwait(false);
+                await wait.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogDebug("Soniox finalize wait timed out; flushing local accumulator");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                /* wait timed out via WaitAsync cancel from timeout token */
+            }
+            finally
+            {
+                if (ReferenceEquals(_finalizeWait, wait))
+                    _finalizeWait = null;
+            }
+        }
+
         var text = _utterance.Flush();
         if (text is null)
             return;
@@ -104,7 +138,7 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
         if (_ws.State == WebSocketState.Open)
         {
             // Empty text frame ends the stream per Soniox docs.
-            await _ws.SendAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Text, true, cancellationToken)
+            await SendLockedAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Text, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -134,7 +168,26 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
         }
 
         _cts.Dispose();
+        _sendGate.Dispose();
         _ws.Dispose();
+    }
+
+    private async Task SendLockedAsync(
+        ReadOnlyMemory<byte> payload,
+        WebSocketMessageType type,
+        CancellationToken cancellationToken)
+    {
+        await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_ws.State != WebSocketState.Open)
+                return;
+            await _ws.SendAsync(payload, type, true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendGate.Release();
+        }
     }
 
     /// <summary>
@@ -220,6 +273,17 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
                     await EmitUtteranceAsync(utterance, ct).ConfigureAwait(false);
                 else if (update.Partial is { } partial)
                     await _onTranscript(partial, false, ct).ConfigureAwait(false);
+
+                foreach (var token in parsed)
+                {
+                    if (SonioxUtteranceAccumulator.IsTurnMarker(token.Text)
+                        && (token.Text ?? string.Empty).Trim()
+                            .Equals(SonioxUtteranceAccumulator.StreamFinishedMarker, StringComparison.Ordinal))
+                    {
+                        _finalizeWait?.TrySetResult(true);
+                        break;
+                    }
+                }
             }
         }
         catch (OperationCanceledException)

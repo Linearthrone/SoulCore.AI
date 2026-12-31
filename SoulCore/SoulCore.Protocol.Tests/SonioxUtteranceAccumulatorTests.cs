@@ -140,6 +140,18 @@ public class SonioxUtteranceAccumulatorTests
     }
 
     [Fact]
+    public void TakeIfSilent_NonFinalActivityResetsTheClock()
+    {
+        var acc = new SonioxUtteranceAccumulator(TimeSpan.FromMilliseconds(1000));
+        acc.Ingest(new[] { new Token("one", true) }, T0);
+        acc.Ingest(new[] { new Token(" tw", false) }, T0.AddMilliseconds(900));
+
+        Assert.Null(acc.TakeIfSilent(T0.AddMilliseconds(1200)));
+        Assert.True(acc.HasPendingText);
+        Assert.Equal("one", acc.TakeIfSilent(T0.AddMilliseconds(1900)));
+    }
+
+    [Fact]
     public void TakeIfSilent_NewFinalResetsTheClock()
     {
         var acc = new SonioxUtteranceAccumulator(TimeSpan.FromMilliseconds(1000));

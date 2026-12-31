@@ -568,28 +568,40 @@ public partial class MainWindow
         _hotkeyPttHeld = true;
 
         // Barge-in: new press while she is speaking cancels playback + in-flight reply.
-        if (_sheSpeaking || (_callPlayer is not null && _callActive))
+        if (_sheSpeaking || _callPlayer.HasPendingPlayback)
         {
             _callPlayer.Stop();
             CallSphere?.SetSpeaking(false);
             _sheSpeaking = false;
-            _callMic.Muted = false;
             await _ws.SendVoiceCallBargeInAsync().ConfigureAwait(true);
+            if (!_hotkeyPttHeld)
+            {
+                ApplyCallMicGate();
+                return;
+            }
         }
 
         if (!_callActive)
         {
+            _hotkeyOwnedCall = true;
             await StartCallAsync().ConfigureAwait(true);
             if (!_callActive)
             {
                 _hotkeyPttHeld = false;
+                _hotkeyOwnedCall = false;
                 if (PttHintText is not null)
                     PttHintText.Text = _ws.LastError ?? "Call start failed for hotkey PTT.";
                 return;
             }
         }
 
-        _callMic.Muted = false;
+        if (!_hotkeyPttHeld)
+        {
+            ApplyCallMicGate();
+            return;
+        }
+
+        ApplyCallMicGate();
         if (!_callMic.IsRunning)
         {
             _callMic.ChunkReady -= OnCallMicChunk;
@@ -611,7 +623,7 @@ public partial class MainWindow
         _hotkeyPttHeld = false;
 
         // Stop sending mic audio; flush the accumulated Soniox utterance into one turn.
-        _callMic.Muted = true;
+        ApplyCallMicGate();
         await _ws.SendVoiceCallFlushAsync().ConfigureAwait(true);
         SetPttLive(false);
         if (PttHintText is not null)
@@ -1262,6 +1274,7 @@ public partial class MainWindow
 
         _callMic.ChunkReady -= OnCallMicChunk;
         _callMic.ChunkReady += OnCallMicChunk;
+        ApplyCallMicGate();
         _callMic.Start();
     }
 
@@ -1273,6 +1286,8 @@ public partial class MainWindow
         if (_callActive)
             await _ws.SendVoiceCallEndAsync().ConfigureAwait(true);
         _callActive = false;
+        _hotkeyOwnedCall = false;
+        _playbackDrainTimer?.Stop();
         SetCallPhase(CallPhase.None);
         CallSphere?.SetSpeaking(false);
     }
@@ -1289,13 +1304,54 @@ public partial class MainWindow
         var speaking = ReadPayloadBool(frame, "speaking") == true;
         var level = ReadPayloadDouble(frame, "level") ?? (speaking ? 0.55 : 0.1);
         _sheSpeaking = speaking;
-        // Gate the mic while TTS plays so she does not hear herself / cut herself off.
-        // Keep the mic open when the operator is actively holding push-to-talk (barge-in).
-        if (_callActive)
-            _callMic.Muted = speaking && !_hotkeyPttHeld;
+        ApplyCallMicGate();
+        if (!speaking)
+            StartPlaybackDrainWatch();
         CallSphere?.SetSpeaking(speaking, level);
         if (CallStatusText is not null)
             CallStatusText.Text = speaking ? "Speaking…" : (_callActive ? "Listening…" : "");
+    }
+
+    /// <summary>
+    /// Hotkey-owned calls stay muted unless the chord is held. Hands-free calls
+    /// mute while Host TTS is streaming or local playback still has buffered PCM.
+    /// </summary>
+    private void ApplyCallMicGate()
+    {
+        if (!_callActive)
+            return;
+
+        if (_hotkeyOwnedCall)
+        {
+            _callMic.Muted = !_hotkeyPttHeld;
+            return;
+        }
+
+        if (_hotkeyPttHeld)
+        {
+            _callMic.Muted = false;
+            return;
+        }
+
+        _callMic.Muted = _sheSpeaking || _callPlayer.HasPendingPlayback;
+    }
+
+    private void StartPlaybackDrainWatch()
+    {
+        if (!_callActive || _hotkeyOwnedCall)
+            return;
+
+        _playbackDrainTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _playbackDrainTimer.Tick -= OnPlaybackDrainTick;
+        _playbackDrainTimer.Tick += OnPlaybackDrainTick;
+        _playbackDrainTimer.Start();
+    }
+
+    private void OnPlaybackDrainTick(object? sender, EventArgs e)
+    {
+        ApplyCallMicGate();
+        if (!_callPlayer.HasPendingPlayback)
+            _playbackDrainTimer?.Stop();
     }
 
     private void ApplyVoiceAudio(SoulCoreFrame frame)

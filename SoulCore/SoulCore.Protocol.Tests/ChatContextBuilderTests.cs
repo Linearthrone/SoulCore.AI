@@ -433,7 +433,7 @@ public class ChatContextBuilderTests
         var charter = new FlooredStubCharter(CompassAndConstitutionRows());
         var recent = DateTimeOffset.UtcNow.AddMinutes(-15).ToString("o");
         var builder = new ChatContextBuilder(
-            new StubMemoryStoreWithRecall("We talked fifteen minutes ago.", recent),
+            new StubMemoryStoreWithRecall("Kayleigh said: we talked fifteen minutes ago.", recent),
             new NullEmbeddingClient(),
             charter,
             new StubEmotionState(), // valence/arousal → neutral (flat): topic OK, heat/shadow out
@@ -467,7 +467,7 @@ public class ChatContextBuilderTests
         var charter = new FlooredStubCharter(CompassAndConstitutionRows());
         var stale = DateTimeOffset.UtcNow.AddHours(-30).ToString("o");
         var builder = new ChatContextBuilder(
-            new StubMemoryStoreWithRecall("Last talk was yesterday.", stale),
+            new StubMemoryStoreWithRecall("Kayleigh said: last talk was yesterday.", stale),
             new NullEmbeddingClient(),
             charter,
             new StubEmotionState(),

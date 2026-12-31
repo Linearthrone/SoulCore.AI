@@ -42,7 +42,10 @@ public partial class MainWindow : Window
     private bool _callActive;
     /// <summary>Hold-to-talk via global hotkey (streaming Call path).</summary>
     private bool _hotkeyPttHeld;
+    /// <summary>Call was started by the global hotkey — mute whenever the chord is up.</summary>
+    private bool _hotkeyOwnedCall;
     private bool _sheSpeaking;
+    private DispatcherTimer? _playbackDrainTimer;
     /// <summary>Voice-path timing: STT final → LLM done → first TTS byte.</summary>
     private DateTimeOffset? _voiceSttFinalAt;
     private DateTimeOffset? _voiceLlmDoneAt;

@@ -26,6 +26,7 @@ public sealed class SonioxUtteranceAccumulator
     private readonly StringBuilder _finals = new();
     private readonly object _gate = new();
     private DateTimeOffset? _lastFinalAt;
+    private DateTimeOffset? _lastActivityAt;
 
     public SonioxUtteranceAccumulator(TimeSpan? silenceTimeout = null)
     {
@@ -94,10 +95,13 @@ public sealed class SonioxUtteranceAccumulator
                         continue;
                     _finals.Append(text);
                     _lastFinalAt = now;
+                    _lastActivityAt = now;
                 }
                 else
                 {
                     nonFinal.Append(text);
+                    if (text.Length > 0)
+                        _lastActivityAt = now;
                 }
             }
 
@@ -128,7 +132,7 @@ public sealed class SonioxUtteranceAccumulator
     {
         lock (_gate)
         {
-            if (_lastFinalAt is not { } last || now - last < SilenceTimeout)
+            if (_lastActivityAt is not { } last || now - last < SilenceTimeout)
                 return null;
             return TakeUnlocked();
         }
@@ -149,6 +153,7 @@ public sealed class SonioxUtteranceAccumulator
         var text = _finals.ToString().Trim();
         _finals.Clear();
         _lastFinalAt = null;
+        _lastActivityAt = null;
         return text.Length == 0 ? null : text;
     }
 }

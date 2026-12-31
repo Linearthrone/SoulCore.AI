@@ -55,7 +55,8 @@ internal static class CompanionServiceCollectionExtensions
             leisure: sp.GetService<ILeisureSession>(),
             toolRegistry: sp.GetService<IToolRegistry>(),
             research: sp.GetService<IVictoriaResearchStore>(),
-            mindBlock: sp.GetService<IVictoriaMindBlockBuilder>()));
+            mindBlock: sp.GetService<IVictoriaMindBlockBuilder>(),
+            host: sp.GetService<IOptions<HostBindOptions>>()));
         services.AddSingleton<ITool, SendScreenshotMmsTool>();
         services.AddHttpClient("sms-outbound-webhook");
         services.AddSingleton<PrivateJournalKeeper>();
