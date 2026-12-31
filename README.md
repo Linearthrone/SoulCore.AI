@@ -34,6 +34,7 @@ PROP registry: `docs/agents/PROP_NUMBERING.md`.
 | `SoulCore/` | Host, inference/tools, memory, protocol, tests |
 | `House/House.ChatDesktop` | Presence desk UI |
 | `House/House.CompanionAndroid` | Victoria Link (phone) |
+| `House/House.CompanionGlasses` | Victoria Lens (Even Realities G2 glasses) |
 | `House/House.Voice` | STT/TTS helpers |
 | `BrowserCaptureBridge/` | Native browser capture helper |
 | `docs/handbook/` | Architecture & workflows (handbook site) |

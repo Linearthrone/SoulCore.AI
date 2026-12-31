@@ -11,6 +11,7 @@ Quick index of product modules. Deep dives live under [Architecture](./architect
 | Hermes (archived) | `SoulCore/SoulCore.Hermes` | Retired package — no Host reference (PROP-7) |
 | ChatDesktop | `House/House.ChatDesktop` | Presence desk UI |
 | Companion Android | `House/House.CompanionAndroid` | Victoria Link |
+| Companion Glasses | `House/House.CompanionGlasses` | Victoria Lens (Even Realities G2) |
 | Voice | `House/House.Voice` | STT/TTS helpers |
 | Browser capture | `BrowserCaptureBridge/` | Native browser fallback |
 | SMS scripts | `sms-*.sh` | Temporary tablet bridge |
