@@ -1,0 +1,25 @@
+{
+  "package_id": "com.housevictoria.glasses",
+  "edition": "202601",
+  "name": "Victoria Lens",
+  "version": "0.1.0",
+  "min_app_version": "2.2.10",
+  "min_sdk_version": "0.0.16",
+  "entrypoint": "index.html",
+  "permissions": [
+    {
+      "name": "g2-microphone",
+      "desc": "Capture push-to-talk audio from the glasses mic and send it to your SoulCore Host."
+    },
+    {
+      "name": "network",
+      "desc": "Reach your own SoulCore Host for chat and speech-to-text.",
+      "whitelist": [
+        "https://kaia-reimagined.tailbf9ec2.ts.net:8443",
+        "http://100.71.223.95:7710",
+        "http://127.0.0.1:7710"
+      ]
+    }
+  ],
+  "supported_languages": ["en"]
+}
