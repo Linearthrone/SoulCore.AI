@@ -44,6 +44,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     private readonly IVictoriaJournalStore? _journals;
     private readonly IVictoriaActivitiesLogStore? _activitiesLog;
     private readonly IFocusBoard? _focus;
+    private readonly IChatTranscriptStore? _transcript;
     private readonly ILogger<ChatContextBuilder> _logger;
 
     public ChatContextBuilder(
@@ -57,7 +58,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IGrowthService? growth = null,
         IVictoriaJournalStore? journals = null,
         IVictoriaActivitiesLogStore? activitiesLog = null,
-        IFocusBoard? focus = null)
+        IFocusBoard? focus = null,
+        IChatTranscriptStore? transcript = null)
     {
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
@@ -70,6 +72,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         _journals = journals;
         _activitiesLog = activitiesLog;
         _focus = focus;
+        _transcript = transcript;
     }
 
     /// <inheritdoc />
@@ -99,8 +102,9 @@ public sealed class ChatContextBuilder : IChatContextBuilder
 
         // PROP-20.30: Host selects ≤3 context traits (tags + 24h fresh + flat-affect filter).
         // PROP-20.34: reuse label from the single emotion snapshot (no second GetAsync).
-        var newestContact = VictoriaMindBlock.NewestContactUtc(
-            datedMemories.Select(m => (string?)m.OccurredAt));
+        // Freshness uses the newest human transcript turn — not recalled episodic lines.
+        var newestContact = await ResolveNewestHumanContactUtcAsync(cancellationToken)
+            .ConfigureAwait(false);
         var contextTraits = VictoriaMindBlock.SelectContextTraits(
             userText,
             newestContact,
@@ -347,6 +351,27 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             _logger.LogDebug(ex, "Focus board load failed; chat continues without it");
             return string.Empty;
         }
+    }
+
+    private async Task<DateTimeOffset?> ResolveNewestHumanContactUtcAsync(CancellationToken cancellationToken)
+    {
+        if (_transcript is not null)
+        {
+            try
+            {
+                var fromTranscript = await _transcript
+                    .GetNewestHumanContactUtcAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (fromTranscript is not null)
+                    return fromTranscript;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Newest human contact from transcript failed");
+            }
+        }
+
+        return null;
     }
 
     private async Task<(string Preamble, string? Label)> LoadEmotionPreambleAndLabelSafeAsync(

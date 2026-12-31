@@ -16,6 +16,7 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
 {
     private readonly ICharter _charter;
     private readonly IMemoryStore? _memory;
+    private readonly IChatTranscriptStore? _transcript;
     private readonly IEmotionState? _emotion;
     private readonly IGrowthService? _growth;
 
@@ -23,12 +24,14 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
         ICharter charter,
         IMemoryStore? memory = null,
         IEmotionState? emotion = null,
-        IGrowthService? growth = null)
+        IGrowthService? growth = null,
+        IChatTranscriptStore? transcript = null)
     {
         _charter = charter ?? throw new ArgumentNullException(nameof(charter));
         _memory = memory;
         _emotion = emotion;
         _growth = growth;
+        _transcript = transcript;
     }
 
     /// <inheritdoc />
@@ -80,20 +83,57 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
 
     private async Task<DateTimeOffset?> ResolveNewestContactUtcAsync(CancellationToken cancellationToken)
     {
+        // Human contact comes from the durable transcript — never from recalled
+        // episodic lines (SoulLoop reflections used to look like "fresh contact").
+        if (_transcript is not null)
+        {
+            try
+            {
+                var fromTranscript = await _transcript
+                    .GetNewestHumanContactUtcAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (fromTranscript is not null)
+                    return fromTranscript;
+            }
+            catch
+            {
+                /* fall through to chat-source episodic */
+            }
+        }
+
         if (_memory is null)
             return null;
 
         try
         {
+            // RecallRecentDatedAsync already omits self-reflections; take the newest
+            // remaining chat/correction row as a soft fallback when the transcript is empty.
             var recent = await _memory
-                .RecallRecentDatedAsync(limit: 1, cancellationToken)
+                .RecallRecentDatedAsync(limit: 8, cancellationToken)
                 .ConfigureAwait(false);
-            return VictoriaMindBlock.NewestContactUtc(recent.Select(r => (string?)r.OccurredAt));
+            return VictoriaMindBlock.NewestContactUtc(
+                recent
+                    .Where(r => IsHumanContactEpisode(r.Content))
+                    .Select(r => (string?)r.OccurredAt));
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Chat/SMS episodic rows name Kayleigh; SoulLoop reflections and other self-notes do not.
+    /// </summary>
+    public static bool IsHumanContactEpisode(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+        var text = content.Trim();
+        if (text.StartsWith("[Reflection]", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return text.Contains("Kayleigh", StringComparison.OrdinalIgnoreCase)
+               || text.StartsWith("[SMS]", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<string?> ResolveEmotionLabelAsync(CancellationToken cancellationToken)
