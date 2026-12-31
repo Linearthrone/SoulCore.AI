@@ -38,7 +38,7 @@
             </Grid>
           </Border>
           <Grid x:Name="Host" Grid.Row="1" Margin="10,0,10,12">
-          <Border x:Name="JournalScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="JournalScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -52,7 +52,7 @@
             </Grid>
           </Border>
 
-          <Border x:Name="ActivitiesScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="ActivitiesScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -66,7 +66,7 @@
             </Grid>
           </Border>
 
-          <Border x:Name="ResearchScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="ResearchScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -80,7 +80,7 @@
             </Grid>
           </Border>
 
-          <Border x:Name="ProjectScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="ProjectScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -95,7 +95,7 @@
           </Border>
 
           <!-- Bond: counters, pending band-cross, soak, ledger (+ the rest of the identity read-out) -->
-          <Border x:Name="BondScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="BondScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -177,7 +177,7 @@
           </Border>
 
           <!-- Tasks: Yours (operator work items) + Hers (Victoria's /tasks ledger) -->
-          <Border x:Name="TasksScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="TasksScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"
@@ -256,7 +256,7 @@
           </Border>
 
           <!-- Work item form (task | project) -->
-          <Border x:Name="WorkItemFormScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="WorkItemFormScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*,Auto">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="tasks" Click="Back_Click"
@@ -313,7 +313,7 @@
           </Border>
 
           <!-- Calendar: Mon–Sun week -->
-          <Border x:Name="CalendarScreen" Grid.RowSpan="3" Classes="panel" Margin="10,2,10,4" IsVisible="False">
+          <Border x:Name="CalendarScreen" Classes="panel" Margin="10,2,10,4" IsVisible="False">
             <Grid RowDefinitions="Auto,*">
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Left" Classes="round" Width="34" Height="34" Tag="chat" Click="Back_Click"

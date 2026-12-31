@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using SoulCore.Config;
+using SoulCore.Inference.Presence;
 
 namespace SoulCore.Inference.Tools.Email;
 
@@ -33,11 +34,15 @@ public static class EmailToolIntent
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex InboxAsk = new(
-        @"\b(?:check|read|look\s+at|go\s+through|triage|sort|clean(?:\s+up)?|tidy)\b[\s\S]{0,40}\b(?:e-?mails?|inbox|mail)\b|" +
+        @"\b(?:check|read|look\s+at|go\s+through|triage|sort)\b[\s\S]{0,40}\b(?:e-?mails?|inbox|mail|junk)\b|" +
         @"\b(?:e-?mails?|inbox)\b[\s\S]{0,32}\b(?:check|unread|new|today)\b|" +
         @"\b(?:what(?:'s| is)|anything)\b[\s\S]{0,24}\b(?:(?:in\s+)?(?:my|the|her|your)\s+)?(?:e-?mail|inbox)\b|" +
         @"\b(?:my|your|her|victoria'?s|personal|business)\s+(?:e-?mail|inbox)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>Check/read inbox asks, plus mail-cleanup wording from <see cref="WorkContinuation.IsMailCleanup"/>.</summary>
+    private static bool IsInboxForce(string text)
+        => InboxAsk.IsMatch(text) || WorkContinuation.IsMailCleanup(text);
 
     private static readonly Regex BrowserGmail = new(
         @"\b(?:open|launch|go\s+to)\b[\s\S]{0,24}\b(?:gmail|outlook\.com|mail\.google)\b",
@@ -50,7 +55,7 @@ public static class EmailToolIntent
             return false;
 
         var text = userText.Trim();
-        if (BrowserGmail.IsMatch(text) && !InboxAsk.IsMatch(text) && !SearchAsk.IsMatch(text))
+        if (BrowserGmail.IsMatch(text) && !IsInboxForce(text) && !SearchAsk.IsMatch(text))
             return false;
 
         var account = InferAccount(text);
@@ -69,7 +74,7 @@ public static class EmailToolIntent
             return true;
         }
 
-        if (InboxAsk.IsMatch(text)
+        if (IsInboxForce(text)
             || (ExplicitTool.IsMatch(text) && text.Contains("email_inbox", StringComparison.OrdinalIgnoreCase)))
         {
             match = new Match(Kind.Inbox, "email_inbox", account);

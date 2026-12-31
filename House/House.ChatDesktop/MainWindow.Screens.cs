@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using House.ChatDesktop.Services;
 
 namespace House.ChatDesktop;
@@ -136,6 +137,7 @@ public partial class MainWindow
                 _ = ProjectPane.ReloadAsync();
                 break;
             case Screen.Bond:
+                MarkBondLedgerSeen();
                 UpdateIdentityDetail();
                 break;
             case Screen.Tasks:
@@ -177,6 +179,7 @@ public partial class MainWindow
         {
             PlaceProjector(win);
             win.Show();
+            PlaceProjector(win);
         }
 
         win.Activate();
@@ -232,14 +235,22 @@ public partial class MainWindow
 
     private void PlaceProjector(Window win)
     {
-        var scaling = RenderScaling <= 0 ? 1 : RenderScaling;
-        var widthPx = Math.Max(1, (int)Math.Round(win.Width * scaling));
-        var heightPx = Math.Max(1, (int)Math.Round(win.Height * scaling));
+        var screen = Screens?.ScreenFromWindow(this) ?? Screens?.Primary;
+        var scaling = PresenceSlabFit.ResolveScaling(
+            RenderScaling > 0 ? RenderScaling : DesktopScaling,
+            screen?.Scaling ?? 0);
+        var area = screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1080);
+        // Reject NaN / below-min / Win32 default HWND DIPs. Arrange fits the work area.
+        var (widthDip, heightDip) = PresenceSlabFit.NormalizeProjectorDipSize(
+            win.Width, win.Height, win.MinWidth, win.MinHeight, area, scaling);
+        win.Width = widthDip;
+        win.Height = heightDip;
+
+        var widthPx = Math.Max(1, (int)Math.Round(widthDip * scaling));
+        var heightPx = Math.Max(1, (int)Math.Round(heightDip * scaling));
         var ownerWidthPx = Math.Max(1, (int)Math.Round(Bounds.Width * scaling));
         var ownerHeightPx = Math.Max(1, (int)Math.Round(Bounds.Height * scaling));
         var minWidthPx = Math.Max(1, (int)Math.Round(win.MinWidth * scaling));
-        var area = (Screens?.ScreenFromWindow(this) ?? Screens?.Primary)?.WorkingArea
-                   ?? new PixelRect(0, 0, 1920, 1080);
         var plan = ContentProjectorPlacement.Arrange(
             Position, ownerWidthPx, ownerHeightPx, widthPx, heightPx, area, minWidthPx);
 
@@ -248,6 +259,11 @@ public partial class MainWindow
         win.Position = plan.ProjectorPosition;
         if (plan.SlabPosition is { } slab)
             Position = slab;
+
+        PresenceStartupLog.Write(
+            $"PlaceProjector size {win.Width:0.#}x{win.Height:0.#} px={plan.ProjectorWidthPx}x{plan.ProjectorHeightPx} " +
+            $"at {plan.ProjectorPosition.X},{plan.ProjectorPosition.Y} scaling={scaling:0.###} " +
+            $"work={area.Width}x{area.Height}");
     }
 
     private static Screen ParseScreenTag(string? tag) =>
@@ -304,6 +320,60 @@ public partial class MainWindow
         RefreshActivityBand();
         RefreshHonestyBand();
         _ = RefreshLastActivityAsync();
+        MarkBondLedgerSeen();
+        _ = RefreshIdentityThenMarkBondSeenAsync();
+    }
+
+    /// <summary>TASK-20261220-235 — opening V records the current ledger id as seen.</summary>
+    private async Task RefreshIdentityThenMarkBondSeenAsync()
+    {
+        await RefreshIdentityDetailAsync().ConfigureAwait(true);
+        MarkBondLedgerSeen();
+    }
+
+    private void MarkBondLedgerSeen()
+    {
+        var latest = BondStatusLight.LatestLedgerId(_lastIdentity);
+        if (latest > _uiSettings.LastSeenGrowthLedgerId)
+        {
+            _uiSettings.LastSeenGrowthLedgerId = latest;
+            try { _uiSettings.Save(); }
+            catch { /* Local prefs must never block Presence. */ }
+        }
+
+        ApplyBondStatusLight();
+    }
+
+    private void ApplyBondStatusLight()
+    {
+        if (BondLight is null)
+            return;
+
+        var kind = BondStatusLight.Resolve(_lastIdentity, _uiSettings.LastSeenGrowthLedgerId);
+        var tip = BondStatusLight.TooltipFor(kind);
+        BondLight.Classes.Set("bond-pulse", kind == BondLightKind.Pulse);
+
+        switch (kind)
+        {
+            case BondLightKind.Off:
+                BondLight.IsVisible = false;
+                BondLight.Opacity = 1;
+                ToolTip.SetTip(BondLight, null);
+                break;
+            case BondLightKind.Steady:
+                BondLight.IsVisible = true;
+                BondLight.Opacity = 1;
+                BondLight.Fill = Res("AccentBrush");
+                ToolTip.SetTip(BondLight, tip);
+                break;
+            case BondLightKind.Pulse:
+                BondLight.IsVisible = true;
+                BondLight.Fill = Res("WarnBrush");
+                ToolTip.SetTip(BondLight, tip);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, null);
+        }
     }
 
     private void CloseVictoriaDrawer()

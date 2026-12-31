@@ -1,4 +1,5 @@
 using SoulCore.Core;
+using SoulCore.Inference.Presence;
 
 namespace SoulCore.Protocol.Tests;
 
@@ -47,5 +48,40 @@ public class WakeContinuityTests
         var victoria = block.Split("Victoria: ", 2)[1].TrimEnd();
 
         Assert.Equal(WakeContinuity.LineCharLimit, victoria.Length);
+    }
+
+    [Fact]
+    public void BuildLastLessonBlock_SurfacesSqlLesson_AfterMailAndProactiveResidue()
+    {
+        var lines = new[]
+        {
+            new WakeContinuity.ExchangeLine(
+                "user",
+                "the next course is BE103, databases",
+                "2026-12-15T18:00:00Z"),
+            new WakeContinuity.ExchangeLine(
+                "assistant",
+                "Looking at the Maestro SQL lesson. The SELECT check is on screen.",
+                "2026-12-16T16:40:00Z"),
+            new WakeContinuity.ExchangeLine(
+                "user",
+                "clean up my inbox",
+                "2026-12-20T12:10:00Z"),
+            new WakeContinuity.ExchangeLine(
+                "assistant",
+                "Which lesson should I start? Name the first exercise.",
+                "2026-12-20T12:37:00Z")
+        };
+
+        var block = WakeContinuity.BuildLastLessonBlock(
+            lines,
+            WorkContinuation.LooksLikeCurrentLessonThread);
+
+        Assert.StartsWith("[Last lesson]", block, StringComparison.Ordinal);
+        Assert.Contains("BE103", block, StringComparison.Ordinal);
+        Assert.Contains("Maestro SQL lesson", block, StringComparison.Ordinal);
+        Assert.Contains("Do not ask Kayleigh which lesson or what is first", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("clean up my inbox", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("Name the first exercise", block, StringComparison.Ordinal);
     }
 }

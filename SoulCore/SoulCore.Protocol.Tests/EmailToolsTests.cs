@@ -201,6 +201,113 @@ public class EmailToolsTests
     }
 
     [Fact]
+    public async Task Purge_SameTurnDoIt_GrantsStanding_AndTrashesOnFakeBridge()
+    {
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        consent.BeginTurn();
+        Assert.False(consent.TryGrantFromUserText("do it"));
+
+        var first = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.True(first.Success);
+        Assert.Contains("trashed 1", first.Content, StringComparison.Ordinal);
+        Assert.True(consent.IsStanding(OperatorConsentGate.EmailPurge));
+        Assert.Null(await bridge.GetAsync("personal", "p1", "INBOX"));
+
+        var second = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p2"]}"""));
+        Assert.True(second.Success);
+        Assert.DoesNotContain("confirm junk sweep", second.Content, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Purge_SameTurnMailCleanupDoIt_GrantsStanding_AndTrashesOnFakeBridge()
+    {
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        consent.BeginTurn();
+        Assert.False(consent.TryGrantFromUserText("do it, clean up my inbox"));
+
+        var first = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.True(first.Success);
+        Assert.Contains("trashed 1", first.Content, StringComparison.Ordinal);
+        Assert.True(consent.IsStanding(OperatorConsentGate.EmailPurge));
+        Assert.Null(await bridge.GetAsync("personal", "p1", "INBOX"));
+    }
+
+    [Fact]
+    public async Task Purge_CleanupAskWithoutYes_DoesNotGrantStanding_AndDoesNotTrash()
+    {
+        const string cleanupOnly = "clean up my inbox";
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        consent.BeginTurn();
+        Assert.False(OperatorConsentGate.CanArmSameTurnPurge(cleanupOnly));
+        Assert.False(consent.TryGrantFromUserText(cleanupOnly));
+
+        var ask = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.False(ask.Success);
+        Assert.Contains("one yes covers", ask.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.False(consent.IsStanding(OperatorConsentGate.EmailPurge));
+        Assert.Equal(OperatorConsentGate.EmailPurge, consent.PendingScope);
+        Assert.DoesNotContain(bridge.Calls, c => c.StartsWith("delete:", StringComparison.Ordinal));
+        Assert.NotNull(await bridge.GetAsync("personal", "p1", "INBOX"));
+    }
+
+    [Fact]
+    public async Task Purge_ClassworkOkLine_DoesNotGrantStanding_AndDoesNotTrash()
+    {
+        const string classworkOk =
+            "ok my love well while i do that are you up to get some classwork done? the VM is open and a lesson started";
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        consent.BeginTurn();
+        Assert.False(consent.TryGrantFromUserText(classworkOk));
+        Assert.False(OperatorConsentGate.CanArmSameTurnPurge(classworkOk));
+
+        var ask = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.False(ask.Success);
+        Assert.Contains("one yes covers", ask.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.False(consent.IsStanding(OperatorConsentGate.EmailPurge));
+        Assert.Equal(OperatorConsentGate.EmailPurge, consent.PendingScope);
+        Assert.DoesNotContain(bridge.Calls, c => c.StartsWith("delete:", StringComparison.Ordinal));
+        Assert.NotNull(await bridge.GetAsync("personal", "p1", "INBOX"));
+
+        // Post-loop grant must not convert the same unrelated ok-line into standing purge.
+        Assert.False(consent.TryGrantFromUserText(classworkOk));
+        Assert.False(consent.IsStanding(OperatorConsentGate.EmailPurge));
+        Assert.DoesNotContain(bridge.Calls, c => c.StartsWith("delete:", StringComparison.Ordinal));
+        Assert.NotNull(await bridge.GetAsync("personal", "p1", "INBOX"));
+    }
+
+    [Fact]
+    public async Task Purge_FollowingTurnYes_GrantsStanding_ThenTrashes()
+    {
+        var tool = CreateTool("email_purge", allowRead: true, allowSend: false, allowDelete: true, out var bridge, out var consent);
+        var ask = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.False(ask.Success);
+        Assert.Contains("one yes covers", ask.Content, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(bridge.Calls);
+
+        consent.BeginTurn();
+        Assert.True(consent.TryGrantFromUserText("yes"));
+        Assert.True(consent.IsStanding(OperatorConsentGate.EmailPurge));
+
+        var next = await tool.ExecuteAsync(Parse("""{"account":"personal","uids":["p1"]}"""));
+        Assert.True(next.Success);
+        Assert.Contains("trashed 1", next.Content, StringComparison.Ordinal);
+        Assert.Null(await bridge.GetAsync("personal", "p1", "INBOX"));
+    }
+
+    [Fact]
+    public void ConsentPost_EmailPurge_MakesIsStandingTrue()
+    {
+        var consent = new OperatorConsentGate();
+        OperatorConsentGrant.ApplyPostedScope(consent, "email_purge");
+        Assert.True(consent.IsStanding(OperatorConsentGate.EmailPurge));
+
+        var oneShot = new OperatorConsentGate();
+        OperatorConsentGrant.ApplyPostedScope(oneShot, "email_delete");
+        Assert.False(oneShot.IsStanding(OperatorConsentGate.EmailDelete));
+        Assert.True(oneShot.TryConsume(OperatorConsentGate.EmailDelete));
+    }
+
+    [Fact]
     public async Task Send_AllowEmailSendFalse_EvenConfirmed_Refuses()
     {
         var tool = CreateTool("email_send", allowRead: true, allowSend: false, allowDelete: false, out var bridge);

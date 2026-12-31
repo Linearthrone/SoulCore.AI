@@ -601,6 +601,23 @@
       <Setter Property="IsVisible" Value="False"/>
     </Style>
 
+    <!-- TASK-20261220-235: pending band-cross pulse on the Presence bond light. -->
+    <Style Selector="Ellipse.bond-pulse">
+      <Style.Animations>
+        <Animation Duration="0:0:0.9" IterationCount="Infinite">
+          <KeyFrame Cue="0%">
+            <Setter Property="Opacity" Value="1"/>
+          </KeyFrame>
+          <KeyFrame Cue="50%">
+            <Setter Property="Opacity" Value="0.22"/>
+          </KeyFrame>
+          <KeyFrame Cue="100%">
+            <Setter Property="Opacity" Value="1"/>
+          </KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+
     <Style Selector="CheckBox">
       <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
     </Style>

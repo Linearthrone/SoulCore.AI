@@ -1,3 +1,4 @@
+using SoulCore.Inference.Presence;
 using SoulCore.Inference.Tools.Email;
 
 namespace SoulCore.Protocol.Tests;
@@ -10,6 +11,9 @@ public class EmailToolIntentTests
     [InlineData("what's in my inbox?", "email_inbox")]
     [InlineData("sort my email", "email_inbox")]
     [InlineData("clean up my inbox", "email_inbox")]
+    [InlineData("purge the junk in my inbox", "email_inbox")]
+    [InlineData("tidy my personal mail", "email_inbox")]
+    [InlineData("empty the mail", "email_inbox")]
     [InlineData("go through victoria's email", "email_inbox")]
     [InlineData("list email accounts", "email_accounts")]
     [InlineData("which mailboxes do you have?", "email_accounts")]
@@ -41,6 +45,18 @@ public class EmailToolIntentTests
     public void InferAccount_MapsMailboxOwner(string text, string expected)
     {
         Assert.Equal(expected, EmailToolIntent.InferAccount(text));
+    }
+
+    [Fact]
+    public void EmptyTheMail_IsCleanupAndForcesInbox()
+    {
+        Assert.True(WorkContinuation.IsMailCleanup("empty the mail"));
+        Assert.True(WorkContinuation.ShouldKeepGoing(
+            "empty the mail",
+            "I didn't catch a clear reply just then.",
+            usedWorkTools: false));
+        Assert.True(EmailToolIntent.TryMatch("empty the mail", out var match));
+        Assert.Equal("email_inbox", match.ToolName);
     }
 
     [Fact]

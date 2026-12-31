@@ -22,6 +22,31 @@ public interface IOperatorConsentGate
     void NotePending(string scope);
     string? PendingScope { get; }
     bool TryGrantFromUserText(string? userText);
+
+    /// <summary>
+    /// Clears a deferred yes from the previous chat turn so an unrelated
+    /// earlier affirmative cannot grant a later purge prompt.
+    /// </summary>
+    void BeginTurn();
+}
+
+/// <summary>
+/// Companion <c>POST /settings/consent</c>: inbox junk sweep stays granted
+/// for the process; other scopes stay one-shot.
+/// </summary>
+public static class OperatorConsentGrant
+{
+    public static void ApplyPostedScope(IOperatorConsentGate consent, string scope)
+    {
+        ArgumentNullException.ThrowIfNull(consent);
+        var s = (scope ?? "").Trim();
+        if (s.Length == 0)
+            return;
+        if (string.Equals(s, OperatorConsentGate.EmailPurge, StringComparison.OrdinalIgnoreCase))
+            consent.GrantStanding(s);
+        else
+            consent.Grant(s);
+    }
 }
 
 public sealed class OperatorConsentGate : IOperatorConsentGate
@@ -35,10 +60,20 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
         @"^(?:yes|y|ok|okay|confirm|confirmed|do it|go ahead|approved?)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    /// <summary>
+    /// The whole turn is the yes itself. A leading ok on classwork or chat
+    /// must not authorize a later purge on that same turn.
+    /// </summary>
+    private static readonly Regex BareAffirmative = new(
+        @"^(?:yes|y|ok|okay|confirm|confirmed|do it|go ahead|approved?)[\s!.,]*$",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
     private readonly object _gate = new();
     private readonly HashSet<string> _granted = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _standing = new(StringComparer.OrdinalIgnoreCase);
     private string? _pending;
+    private bool _deferredAffirmative;
+    private bool _purgePendingAtTurnStart;
 
     public string? PendingScope
     {
@@ -93,29 +128,86 @@ public sealed class OperatorConsentGate : IOperatorConsentGate
             return _granted.Remove(s);
     }
 
+    public void BeginTurn()
+    {
+        lock (_gate)
+        {
+            _deferredAffirmative = false;
+            _purgePendingAtTurnStart = string.Equals(
+                _pending, EmailPurge, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     public void NotePending(string scope)
     {
         var s = Normalize(scope);
         if (s.Length == 0)
             return;
+        var grantPurgeNow = false;
         lock (_gate)
+        {
             _pending = s;
+            grantPurgeNow = _deferredAffirmative
+                && string.Equals(s, EmailPurge, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (grantPurgeNow)
+            GrantStanding(s);
     }
 
     public bool TryGrantFromUserText(string? userText)
     {
         if (string.IsNullOrWhiteSpace(userText) || !Affirmative.IsMatch(userText.Trim()))
             return false;
+
+        var text = userText.Trim();
         string? pending;
+        var purgePendingAtStart = false;
         lock (_gate)
+        {
             pending = _pending;
-        if (pending is null)
-            return false;
+            purgePendingAtStart = _purgePendingAtTurnStart;
+            if (pending is null)
+            {
+                // Same-turn yes may arm purge only for a bare yes/do it,
+                // or a mail-cleanup ask that also starts with yes/ok/do it.
+                if (CanArmSameTurnPurge(text))
+                    _deferredAffirmative = true;
+                return false;
+            }
+        }
+
         if (string.Equals(pending, EmailPurge, StringComparison.OrdinalIgnoreCase))
+        {
+            // Following-turn yes after the prompt, or a same-turn mail/bare yes.
+            // An unrelated leading ok must not GrantStanding just because purge asked later.
+            if (!purgePendingAtStart && !CanArmSameTurnPurge(text))
+                return false;
             GrantStanding(pending);
+        }
         else
+        {
             Grant(pending);
+        }
+
+        lock (_gate)
+            _deferredAffirmative = false;
         return true;
+    }
+
+    /// <summary>
+    /// Same-turn standing purge: bare yes/do it, or a mail-cleanup / purge ask
+    /// that also starts with yes / ok / do it / go ahead. A cleanup ask alone
+    /// is not consent.
+    /// </summary>
+    public static bool CanArmSameTurnPurge(string? userText)
+    {
+        if (string.IsNullOrWhiteSpace(userText))
+            return false;
+        var text = userText.Trim();
+        if (BareAffirmative.IsMatch(text))
+            return true;
+        return Affirmative.IsMatch(text) && WorkContinuation.IsMailCleanup(text);
     }
 
     private static string Normalize(string? scope) => (scope ?? "").Trim().ToLowerInvariant();

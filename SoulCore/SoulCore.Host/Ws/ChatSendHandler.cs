@@ -7,6 +7,7 @@ using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Safety;
+using SoulCore.Host.Companion;
 using SoulCore.Host.Inference;
 using SoulCore.Host.Loop;
 using SoulCore.Inference.Clients;
@@ -55,6 +56,7 @@ public sealed class ChatSendHandler
     private readonly IVictoriaProjectBookStore? _projectBooks;
     private readonly IFocusBoard? _focus;
     private readonly HostBindOptions _host;
+    private readonly ICompanionMediaService? _media;
     private readonly ILogger<ChatSendHandler> _logger;
 
     public ChatSendHandler(
@@ -84,7 +86,8 @@ public sealed class ChatSendHandler
         PrivateJournalKeeper? journal = null,
         IVictoriaProjectBookStore? projectBooks = null,
         IFocusBoard? focus = null,
-        IOptions<HostBindOptions>? host = null)
+        IOptions<HostBindOptions>? host = null,
+        ICompanionMediaService? media = null)
     {
         _inference = inference ?? throw new ArgumentNullException(nameof(inference));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
@@ -113,6 +116,7 @@ public sealed class ChatSendHandler
         _projectBooks = projectBooks;
         _focus = focus;
         _host = host?.Value ?? new HostBindOptions();
+        _media = media;
     }
 
     public async Task HandleAsync(
@@ -167,6 +171,7 @@ public sealed class ChatSendHandler
         _lease?.Abort("human-chat");
         _leisure?.Clear();
 
+        _consent?.BeginTurn();
         _consent?.TryGrantFromUserText(chatText);
         await RememberAssignmentAsync(chatText, cancellationToken).ConfigureAwait(false);
 
@@ -180,7 +185,7 @@ public sealed class ChatSendHandler
         await _emotionSnapshot.SendAsync(socket, frame.Id, cancellationToken).ConfigureAwait(false);
 
         var useToolLoop = _chatOptions.UseToolLoop && !handsOff;
-        var continuityTask = LoadWakeContinuityAsync(historySessionId, cancellationToken);
+        var continuityTask = LoadWakeContinuityAsync(historySessionId, chatText, cancellationToken);
         var contextTask = _contextBuilder.BuildAsync(
             modelUserText,
             useToolLoop,
@@ -191,7 +196,18 @@ public sealed class ChatSendHandler
         var leftOff = await continuityTask.ConfigureAwait(false);
         var chatContext = await contextTask.ConfigureAwait(false);
         if (leftOff.Length > 0)
-            chatContext = chatContext with { Preamble = leftOff + chatContext.Preamble };
+        {
+            var preamble = chatContext.Preamble;
+            if (leftOff.Contains("[Last lesson]", StringComparison.Ordinal)
+                && preamble.StartsWith("[Last lesson]", StringComparison.Ordinal))
+            {
+                var identityAt = preamble.IndexOf("[Identity]", StringComparison.Ordinal);
+                if (identityAt > 0)
+                    preamble = preamble[identityAt..];
+            }
+
+            chatContext = chatContext with { Preamble = leftOff + preamble };
+        }
 
         var spendSummary = _spendMeter.GetSummary();
         if (spendSummary.CapExceeded)
@@ -221,6 +237,7 @@ public sealed class ChatSendHandler
         var usedStub = false;
         var dispatchedToolNames = new HashSet<string>(StringComparer.Ordinal);
         var toolTrace = new List<ToolTraceEntry>();
+        var deskCapture = new DeskTurnScreenshotCapture();
         var pausedForBudget = false;
 
         try
@@ -253,10 +270,13 @@ public sealed class ChatSendHandler
                                 await PushActivityAsync(socket, frame.Id, phrase, "working", ct)
                                     .ConfigureAwait(false);
                             },
-                            passImages)
+                            passImages,
+                            chatText,
+                            deskCapture)
                         .ConfigureAwait(false);
                     reply = loopResult.Text;
                     provider = loopResult.Provider;
+                    _consent?.TryGrantFromUserText(chatText);
                     foreach (var name in passTools)
                         dispatchedToolNames.Add(name);
                     toolTrace.AddRange(passTrace);
@@ -339,7 +359,17 @@ public sealed class ChatSendHandler
             frame.Id,
             reply.Length);
 
-        await SendReplyAsync(socket, frame.Id, visible, provider, usedStub, continuing: stillOpen, cancellationToken)
+        var mediaId = await StoreDeskTurnScreenshotAsync(deskCapture, cancellationToken)
+            .ConfigureAwait(false);
+        await SendReplyAsync(
+                socket,
+                frame.Id,
+                visible,
+                provider,
+                usedStub,
+                continuing: stillOpen,
+                cancellationToken,
+                mediaId)
             .ConfigureAwait(false);
 
         if (stillOpen)
@@ -378,7 +408,8 @@ public sealed class ChatSendHandler
             cancellationToken);
 
         // Transcript ordering stays on the critical path so hydrate/backfill stays correct.
-        await WriteTranscriptAfterChatAsync(historySessionId, chatText, reply, frame.Id, cancellationToken)
+        await WriteTranscriptAfterChatAsync(
+                historySessionId, chatText, reply, frame.Id, mediaId, cancellationToken)
             .ConfigureAwait(false);
 
         if (!usedStub)
@@ -454,7 +485,10 @@ public sealed class ChatSendHandler
         if (string.Equals(row.Surface, "maestro", StringComparison.OrdinalIgnoreCase))
             return true;
         var title = row.Title ?? string.Empty;
-        return title.Contains("BE102", StringComparison.OrdinalIgnoreCase)
+        if (title.Contains("BE102", StringComparison.OrdinalIgnoreCase)
+            && !title.Contains("BE103", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return title.Contains("BE103", StringComparison.OrdinalIgnoreCase)
                || title.Contains("Maestro", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -508,15 +542,33 @@ public sealed class ChatSendHandler
             return;
         }
 
-        if (!WorkContinuation.IsGreenLight(userText) || _tasks is null)
+        var lessonWork = WorkContinuation.IsLessonWork(userText);
+        if ((!WorkContinuation.IsGreenLight(userText) && !lessonWork) || _tasks is null)
             return;
 
         var rows = await _tasks.ListAsync(null, cancellationToken).ConfigureAwait(false);
-        if (!WorkContinuation.IsCourseAsk(userText))
+        if (!lessonWork)
             rows = rows.Where(t => !IsOpenCourseTask(t) && !IsMaestroCourseTask(t)).ToList();
         var next = WorkContinuation.NextOpenTask(rows);
         if (next is null)
-            return;
+        {
+            if (!lessonWork)
+                return;
+
+            var created = await _tasks.CreateAsync(
+                    "Do the open BE103 Maestro lesson",
+                    userText.Trim(),
+                    "high",
+                    "maestro",
+                    ready: true,
+                    status: "in_progress",
+                    notes: null,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            next = await _tasks.GetAsync(created, cancellationToken).ConfigureAwait(false);
+            if (next is null)
+                return;
+        }
 
         if (!string.Equals(next.Status, "in_progress", StringComparison.OrdinalIgnoreCase))
         {
@@ -615,6 +667,7 @@ public sealed class ChatSendHandler
         string userText,
         string reply,
         string? frameId,
+        string? mediaId,
         CancellationToken cancellationToken)
     {
         if (_transcript is null)
@@ -632,7 +685,7 @@ public sealed class ChatSendHandler
                 .AppendAsync(conversationId, "user", userText, "desk", userFrameId, null, cancellationToken)
                 .ConfigureAwait(false);
             await _transcript
-                .AppendAsync(conversationId, "assistant", reply, "desk", assistantFrameId, null, cancellationToken)
+                .AppendAsync(conversationId, "assistant", reply, "desk", assistantFrameId, mediaId, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -641,12 +694,16 @@ public sealed class ChatSendHandler
         }
     }
 
+    /// <summary>How far back a classwork turn may scan the durable transcript for the last lesson.</summary>
+    private const int LessonTranscriptLookback = 800;
+
     /// <summary>
     /// After a restart the in-memory thread is empty. Replay the durable transcript into it,
     /// and quote the latest exchange so "continue" has a place to continue from.
     /// </summary>
     private async Task<string> LoadWakeContinuityAsync(
         string historySessionId,
+        string userText,
         CancellationToken cancellationToken)
     {
         if (_transcript is null || string.IsNullOrWhiteSpace(historySessionId))
@@ -658,9 +715,12 @@ public sealed class ChatSendHandler
             if (limit < 2)
                 limit = 240;
 
-            var recent = await _transcript
-                .GetRecentAsync(historySessionId, limit, cancellationToken)
+            var classwork = WorkContinuation.IsLessonWork(userText);
+            var fetchLimit = classwork ? Math.Max(limit, LessonTranscriptLookback) : limit;
+            var lookback = await _transcript
+                .GetRecentAsync(historySessionId, fetchLimit, cancellationToken)
                 .ConfigureAwait(false);
+            var recent = TailOldestFirst(lookback, limit);
 
             if (_sessionHistory.GetMessages(historySessionId).Count == 0)
             {
@@ -691,10 +751,23 @@ public sealed class ChatSendHandler
             var lines = new List<WakeContinuity.ExchangeLine>(recent.Count);
             foreach (var row in recent)
                 lines.Add(new WakeContinuity.ExchangeLine(row.Role, row.Content, row.OccurredAt));
-            return WakeContinuity.BuildLeftOffBlock(
+            var leftOff = WakeContinuity.BuildLeftOffBlock(
                 lines,
                 DateTimeOffset.UtcNow,
                 NowClock.ResolveTimeZone(_host.TimeZoneId));
+
+            if (!classwork)
+                return leftOff;
+
+            var lessonLines = new List<WakeContinuity.ExchangeLine>(lookback.Count);
+            foreach (var row in lookback)
+                lessonLines.Add(new WakeContinuity.ExchangeLine(row.Role, row.Content, row.OccurredAt));
+            var lastLesson = WakeContinuity.BuildLastLessonBlock(
+                lessonLines,
+                WorkContinuation.LooksLikeCurrentLessonThread);
+            if (lastLesson.Length == 0)
+                return leftOff;
+            return lastLesson + leftOff;
         }
         catch (Exception ex)
         {
@@ -707,6 +780,19 @@ public sealed class ChatSendHandler
         role is not null
         && (role.Equals("user", StringComparison.OrdinalIgnoreCase)
             || role.Equals("assistant", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Newest <paramref name="limit"/> rows from an oldest-first transcript page.</summary>
+    private static IReadOnlyList<ChatTranscriptMessage> TailOldestFirst(
+        IReadOnlyList<ChatTranscriptMessage> rows,
+        int limit)
+    {
+        if (rows.Count <= limit)
+            return rows;
+        var tail = new List<ChatTranscriptMessage>(limit);
+        for (var i = rows.Count - limit; i < rows.Count; i++)
+            tail.Add(rows[i]);
+        return tail;
+    }
 
     private async Task WriteEpisodicAfterChatAsync(
         string modelUserText,
@@ -808,7 +894,9 @@ public sealed class ChatSendHandler
         List<ToolTraceEntry> toolTrace,
         CancellationToken cancellationToken,
         Func<string, CancellationToken, Task>? beforeTool = null,
-        IReadOnlyList<string>? images = null)
+        IReadOnlyList<string>? images = null,
+        string? forceFromText = null,
+        DeskTurnScreenshotCapture? deskCapture = null)
     {
         if (!_inferenceOptions.Enabled)
         {
@@ -836,13 +924,13 @@ public sealed class ChatSendHandler
 
         var tools = LeisureTools.ForChatSurface(_toolRegistry.GetDefinitions());
         var trackingRegistry = new TrackingToolRegistry(
-            _toolRegistry, dispatchedToolNames, toolTrace, beforeTool);
+            _toolRegistry, dispatchedToolNames, toolTrace, beforeTool, deskCapture);
 
         Exception? lastError = null;
         string? replyText = null;
         string? provider = null;
 
-        ToolLoopOptions? ollamaLoopOptions = ApplyRuntimeModel(ResolveForcedTool(text));
+        ToolLoopOptions? ollamaLoopOptions = ApplyRuntimeModel(ResolveForcedTool(forceFromText ?? text));
 
         if (replyText is null && _inferenceOptions.Enabled)
         {
@@ -879,12 +967,24 @@ public sealed class ChatSendHandler
             }
             else
             {
-                // Prefer a typed empty line over chat.model_down for blank model text.
-                replyText = OllamaInferenceClient.EmptyNoToolsMarker;
-                provider = "ollama";
-                _logger.LogWarning(
-                    lastError,
-                    "Ollama tool-loop returned empty with no tools; synthesizing no-tools line.");
+                var intentText = forceFromText ?? text;
+                if (WorkContinuation.IsLessonWork(intentText) || WorkContinuation.IsMailCleanup(intentText))
+                {
+                    replyText = WorkContinuation.EmptyAfterToolsLine;
+                    provider = "ollama";
+                    _logger.LogWarning(
+                        lastError,
+                        "Ollama tool-loop returned empty with no tools on assigned lesson/mail work; synthesizing continue line.");
+                }
+                else
+                {
+                    // Prefer a typed empty line over chat.model_down for blank model text.
+                    replyText = OllamaInferenceClient.EmptyNoToolsMarker;
+                    provider = "ollama";
+                    _logger.LogWarning(
+                        lastError,
+                        "Ollama tool-loop returned empty with no tools; synthesizing no-tools line.");
+                }
             }
         }
 
@@ -1171,6 +1271,37 @@ public sealed class ChatSendHandler
         }
     }
 
+    private async Task<string?> StoreDeskTurnScreenshotAsync(
+        DeskTurnScreenshotCapture capture,
+        CancellationToken cancellationToken)
+    {
+        if (_media is null || capture.LatestBytes is not { Length: > 0 } bytes)
+            return null;
+
+        try
+        {
+            var contentType = capture.ContentType;
+            if (bytes.Length > CompanionMediaService.MaxInboundImageBytes)
+            {
+                var prepared = ToolImagePayload.TryPrepareVisionImage(bytes);
+                if (prepared is null || prepared.Value.Jpeg.Length == 0)
+                    return null;
+                bytes = prepared.Value.Jpeg;
+                contentType = "image/jpeg";
+            }
+
+            var asset = await _media
+                .StoreInboundAsync(bytes, contentType, contactId: null, cancellationToken)
+                .ConfigureAwait(false);
+            return string.IsNullOrWhiteSpace(asset.MediaId) ? null : asset.MediaId;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Desk screenshot media store failed");
+            return null;
+        }
+    }
+
     private static async Task SendReplyAsync(
         WebSocket socket,
         string? correlationId,
@@ -1178,10 +1309,12 @@ public sealed class ChatSendHandler
         string provider,
         bool usedStub,
         bool continuing,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? mediaId = null)
     {
         // PROP-21: chat shows tag-stripped text; TTS keeps Soniox audio tags via post-effects / Call stream.
         var display = SoulCore.Host.Voice.SonioxSpeechText.StripAudioTagsForDisplay(reply);
+        var hasMedia = !string.IsNullOrWhiteSpace(mediaId);
         foreach (var partial in ChunkReply(display))
         {
             await WsFrameSender.SendFrameAsync(
@@ -1193,11 +1326,24 @@ public sealed class ChatSendHandler
                 cancellationToken).ConfigureAwait(false);
         }
 
+        object donePayload = hasMedia
+            ? new
+            {
+                text = display,
+                stub = usedStub,
+                provider,
+                continuing,
+                speakText = reply,
+                hasMedia = true,
+                mediaId
+            }
+            : new { text = display, stub = usedStub, provider, continuing, speakText = reply };
+
         await WsFrameSender.SendFrameAsync(
             socket,
             SoulCoreFrame.Create(
                 SoulCoreFrameTypes.ChatDone,
-                new { text = display, stub = usedStub, provider, continuing, speakText = reply },
+                donePayload,
                 id: correlationId),
             cancellationToken).ConfigureAwait(false);
     }
@@ -1227,6 +1373,26 @@ public sealed class ChatSendHandler
 
     internal sealed record ToolTraceEntry(string Name, JsonElement? Arguments, string? Content);
 
+    /// <summary>Latest successful desk capture from the current chat turn.</summary>
+    internal sealed class DeskTurnScreenshotCapture
+    {
+        public byte[]? LatestBytes { get; private set; }
+        public string ContentType { get; private set; } = "image/png";
+
+        public void Note(string? toolName, ToolResult result)
+        {
+            if (!result.Success || string.IsNullOrWhiteSpace(toolName) || !ToolImagePayload.IsVisionCaptureTool(toolName))
+                return;
+
+            var bytes = ToolImagePayload.TryReadImageBytes(result.Data);
+            if (bytes is null || bytes.Length == 0)
+                return;
+
+            LatestBytes = bytes;
+            ContentType = SmsMmsImageSanitizer.LooksLikeJpeg(bytes) ? "image/jpeg" : "image/png";
+        }
+    }
+
     private sealed class TrackingToolRegistry : IToolRegistry
     {
         private readonly IToolRegistry _inner;
@@ -1234,17 +1400,20 @@ public sealed class ChatSendHandler
         private readonly List<ToolTraceEntry> _trace;
 
         private readonly Func<string, CancellationToken, Task>? _beforeTool;
+        private readonly DeskTurnScreenshotCapture? _deskCapture;
 
         public TrackingToolRegistry(
             IToolRegistry inner,
             HashSet<string> dispatched,
             List<ToolTraceEntry> trace,
-            Func<string, CancellationToken, Task>? beforeTool = null)
+            Func<string, CancellationToken, Task>? beforeTool = null,
+            DeskTurnScreenshotCapture? deskCapture = null)
         {
             _inner = inner ?? throw new ArgumentNullException(nameof(inner));
             _dispatched = dispatched ?? throw new ArgumentNullException(nameof(dispatched));
             _trace = trace ?? throw new ArgumentNullException(nameof(trace));
             _beforeTool = beforeTool;
+            _deskCapture = deskCapture;
         }
 
         public IReadOnlyList<ToolDefinition> GetDefinitions() => _inner.GetDefinitions();
@@ -1258,6 +1427,7 @@ public sealed class ChatSendHandler
                 await _beforeTool(name, ct).ConfigureAwait(false);
 
             var result = await _inner.ExecuteAsync(name, args, ct).ConfigureAwait(false);
+            _deskCapture?.Note(name, result);
 
             JsonElement? clonedArgs = null;
             if (args.ValueKind is not JsonValueKind.Undefined and not JsonValueKind.Null)

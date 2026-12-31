@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using SixLabors.ImageSharp;
 using SoulCore.Adapters.Ws;
 using SoulCore.Config;
 using SoulCore.Core.Abstractions;
@@ -63,7 +64,8 @@ public class ChatWebSocketHandlerToolLoopTests
         IEmotionState? emotion = null,
         IMemoryStore? memory = null,
         IToolsAccessSettings? toolsAccess = null,
-        IChatTranscriptStore? transcript = null)
+        IChatTranscriptStore? transcript = null,
+        SoulCore.Host.Companion.ICompanionMediaService? media = null)
     {
         emotion ??= new StubEmotionState();
         memory ??= new StubMemoryStore();
@@ -113,7 +115,8 @@ public class ChatWebSocketHandlerToolLoopTests
             infOpts,
             tools,
             loggerFactory.CreateLogger<ChatSendHandler>(),
-            transcript: transcript);
+            transcript: transcript,
+            media: media);
 
         var emotionCorrect = new EmotionCorrectHandler(
             emotion,
@@ -213,6 +216,104 @@ public class ChatWebSocketHandlerToolLoopTests
         Assert.Equal("ollama", done.Payload?.GetProperty("provider").GetString());
     }
 
+    [Fact]
+    public async Task DeskTurn_WithScreenshot_ChatDoneCarriesMediaId_AndTranscriptStoresIt()
+    {
+        var png = MakeTinyPng();
+        var mediaDir = Path.Combine(Path.GetTempPath(), "soulcore-desk-media", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(mediaDir);
+        try
+        {
+            var media = MakeCompanionMedia(mediaDir);
+            var transcript = new ScriptedTranscript();
+            var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "The lesson page is open." };
+            var registry = new ToolRegistry(new ITool[] { new FakeScreenshotTool(png) });
+            var handler = MakeHandler(
+                inference,
+                registry,
+                new RecordingUnrealVerbClient(),
+                MakeChatOptions(useToolLoop: true),
+                transcript: transcript,
+                media: media);
+
+            var frames = await RunOneChatTurnAsync(handler, "please do the classwork");
+            var done = frames.LastOrDefault(f => f.Type == SoulCoreFrameTypes.ChatDone);
+            Assert.NotNull(done);
+            Assert.True(done!.Payload?.GetProperty("hasMedia").GetBoolean());
+            var mediaId = done.Payload?.GetProperty("mediaId").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(mediaId));
+            Assert.True(media.TryGetFile(mediaId!, out var path, out var meta));
+            Assert.True(File.Exists(path));
+            Assert.Equal(png.Length, new FileInfo(path).Length);
+            Assert.Equal("image/png", meta!.ContentType);
+
+            var assistant = Assert.Single(transcript.Recent, r => r.Role == "assistant");
+            Assert.Equal(mediaId, assistant.MediaId);
+        }
+        finally
+        {
+            try { Directory.Delete(mediaDir, recursive: true); } catch { /* temp cleanup */ }
+        }
+    }
+
+    [Fact]
+    public async Task DeskTurn_WithoutScreenshot_ChatDoneStaysTextOnly()
+    {
+        var mediaDir = Path.Combine(Path.GetTempPath(), "soulcore-desk-media", Guid.NewGuid().ToString("n"));
+        Directory.CreateDirectory(mediaDir);
+        try
+        {
+            var media = MakeCompanionMedia(mediaDir);
+            var transcript = new ScriptedTranscript();
+            var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Hello." };
+            var handler = MakeHandler(
+                inference,
+                new ToolRegistry(Array.Empty<ITool>()),
+                new RecordingUnrealVerbClient(),
+                MakeChatOptions(useToolLoop: true),
+                transcript: transcript,
+                media: media);
+
+            var frames = await RunOneChatTurnAsync(handler, "hello victoria");
+            var done = frames.FirstOrDefault(f => f.Type == SoulCoreFrameTypes.ChatDone);
+            Assert.NotNull(done);
+            Assert.False(done!.Payload?.TryGetProperty("mediaId", out var mediaEl) == true
+                         && mediaEl.ValueKind == JsonValueKind.String
+                         && !string.IsNullOrWhiteSpace(mediaEl.GetString()));
+            Assert.False(done.Payload?.TryGetProperty("hasMedia", out var hasEl) == true
+                         && hasEl.ValueKind == JsonValueKind.True);
+
+            var assistant = Assert.Single(transcript.Recent, r => r.Role == "assistant");
+            Assert.Null(assistant.MediaId);
+        }
+        finally
+        {
+            try { Directory.Delete(mediaDir, recursive: true); } catch { /* temp cleanup */ }
+        }
+    }
+
+    private static SoulCore.Host.Companion.CompanionMediaService MakeCompanionMedia(string mediaDir)
+    {
+        var opts = Options.Create(new SoulCore.Config.CompanionOptions { MediaStorePath = mediaDir });
+        var comfy = new SoulCore.Host.Companion.ComfyUiClient(
+            new HttpClient(),
+            opts,
+            new LoggerFactory().CreateLogger<SoulCore.Host.Companion.ComfyUiClient>());
+        return new SoulCore.Host.Companion.CompanionMediaService(
+            comfy,
+            opts,
+            new NullCompanionOutbound(),
+            new LoggerFactory().CreateLogger<SoulCore.Host.Companion.CompanionMediaService>());
+    }
+
+    private static byte[] MakeTinyPng()
+    {
+        using var img = new Image<SixLabors.ImageSharp.PixelFormats.Rgba32>(8, 6);
+        using var ms = new MemoryStream();
+        img.SaveAsPng(ms);
+        return ms.ToArray();
+    }
+
     // ---------------------------------------------------------------------
     // BED-162 / ISSUE-001: NL workflow prompts force tool_choice + agency guidance
     // ---------------------------------------------------------------------
@@ -301,6 +402,150 @@ public class ChatWebSocketHandlerToolLoopTests
         Assert.Equal("desktop_open_app", inference.LastLoopOptions?.ForceToolName);
         Assert.Contains("[Computer]", inference.LastSystemContent ?? "", StringComparison.Ordinal);
         Assert.Contains("KsDevice", inference.LastSystemContent ?? "", StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "BE102 and Maestro classwork are finished until Kayleigh says the next course is open",
+            inference.LastSystemContent ?? "",
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ClassworkAsk_VmNative_ForcesDesktopScreenshot()
+    {
+        var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Looking at the guest lesson." };
+        var registry = new ToolRegistry(Array.Empty<ITool>());
+        var unreal = new RecordingUnrealVerbClient();
+        var native = new ComputerControlGate(
+            allowDesktopCapture: true,
+            allowBrowserCapture: true,
+            allowComputerControl: true,
+            allowMt4Read: false,
+            allowMt4Trade: false,
+            browserBackend: "native",
+            desktopTargetWindowTitle: "KsDevice");
+        var handler = MakeHandler(
+            inference, registry, unreal, MakeChatOptions(useToolLoop: true),
+            toolsAccess: native);
+
+        await RunOneChatTurnAsync(handler, "please do the classwork, the VM is open and the lesson is started");
+
+        Assert.True(inference.CompleteWithToolsCalled);
+        Assert.Equal("desktop_screenshot", inference.LastLoopOptions?.ForceToolName);
+        Assert.DoesNotContain(
+            "Do not open Maestro or the Learn tab on your own",
+            inference.LastSystemContent ?? "",
+            StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("BE103 is finished")]
+    [InlineData("leave maestro alone until the next course")]
+    [InlineData("don't open maestro")]
+    public async Task CourseClosedAsk_VmNative_DoesNotForceDesktopScreenshot(string text)
+    {
+        var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Hands off the course." };
+        var native = new ComputerControlGate(
+            allowDesktopCapture: true,
+            allowBrowserCapture: true,
+            allowComputerControl: true,
+            allowMt4Read: false,
+            allowMt4Trade: false,
+            browserBackend: "native",
+            desktopTargetWindowTitle: "KsDevice");
+        var handler = MakeHandler(
+            inference, new ToolRegistry(Array.Empty<ITool>()), new RecordingUnrealVerbClient(),
+            MakeChatOptions(useToolLoop: true),
+            toolsAccess: native);
+
+        await RunOneChatTurnAsync(handler, text);
+
+        Assert.NotEqual("desktop_screenshot", inference.LastLoopOptions?.ForceToolName);
+    }
+
+    [Fact]
+    public async Task ClassworkAsk_AfterPriorSqlLesson_DoesNotRequireNamingFirstExercise()
+    {
+        var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Continuing the visible SQL exercise." };
+        var native = new ComputerControlGate(
+            allowDesktopCapture: true,
+            allowBrowserCapture: true,
+            allowComputerControl: true,
+            allowMt4Read: false,
+            allowMt4Trade: false,
+            browserBackend: "native",
+            desktopTargetWindowTitle: "KsDevice");
+        var transcript = new ScriptedTranscript();
+        transcript.Recent.Add(new ChatTranscriptMessage(
+            1, "presence-local", "user", "the next course is BE103, databases",
+            "2026-12-15T18:00:00Z", "desk", null, null));
+        transcript.Recent.Add(new ChatTranscriptMessage(
+            2, "presence-local", "assistant",
+            "Looking at the Maestro SQL lesson. The SELECT check is on screen.",
+            "2026-12-16T16:40:00Z", "desk", null, null));
+        transcript.Recent.Add(new ChatTranscriptMessage(
+            3, "presence-local", "user", "clean up my inbox",
+            "2026-12-20T12:10:00Z", "desk", null, null));
+        transcript.Recent.Add(new ChatTranscriptMessage(
+            4, "presence-local", "assistant", "Checking the inbox.",
+            "2026-12-20T12:11:00Z", "desk", null, null));
+        transcript.Recent.Add(new ChatTranscriptMessage(
+            5, "presence-local", "assistant", "The kettle just clicked. I thought of you.",
+            "2026-12-20T12:37:00Z", "proactive", null, null));
+
+        var handler = MakeHandler(
+            inference,
+            new ToolRegistry(Array.Empty<ITool>()),
+            new RecordingUnrealVerbClient(),
+            MakeChatOptions(useToolLoop: true),
+            toolsAccess: native,
+            transcript: transcript);
+
+        await RunOneChatTurnAsync(
+            handler,
+            "please do the classwork, the VM is open and the lesson is started",
+            sessionId: "presence-local");
+
+        var preamble = inference.LastSystemContent ?? "";
+        Assert.Equal("desktop_screenshot", inference.LastLoopOptions?.ForceToolName);
+        Assert.Contains("[Last lesson]", preamble, StringComparison.Ordinal);
+        Assert.Contains("Maestro SQL lesson", preamble, StringComparison.Ordinal);
+        Assert.Contains("BE103", preamble, StringComparison.Ordinal);
+        Assert.Contains("Current classwork is BE103, databases", preamble, StringComparison.Ordinal);
+        Assert.Contains("Do not ask which lesson or what is first", preamble, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "BE102 and Maestro classwork are finished until Kayleigh says the next course is open",
+            preamble,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("BE102 is the current", preamble, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task MailCleanupAsk_ForcesEmailInbox()
+    {
+        var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Checking the inbox." };
+        var registry = new ToolRegistry(Array.Empty<ITool>());
+        var unreal = new RecordingUnrealVerbClient();
+        var handler = MakeHandler(inference, registry, unreal, MakeChatOptions(useToolLoop: true));
+
+        await RunOneChatTurnAsync(handler, "clean up my inbox");
+
+        Assert.True(inference.CompleteWithToolsCalled);
+        Assert.Equal("email_inbox", inference.LastLoopOptions?.ForceToolName);
+    }
+
+    [Fact]
+    public async Task EmptyTheMailAsk_ForcesEmailInbox()
+    {
+        var inference = new ScriptedInferenceClient { CompleteWithToolsReply = "Checking the inbox." };
+        var handler = MakeHandler(
+            inference,
+            new ToolRegistry(Array.Empty<ITool>()),
+            new RecordingUnrealVerbClient(),
+            MakeChatOptions(useToolLoop: true));
+
+        await RunOneChatTurnAsync(handler, "empty the mail");
+
+        Assert.True(inference.CompleteWithToolsCalled);
+        Assert.Equal("email_inbox", inference.LastLoopOptions?.ForceToolName);
     }
 
     [Fact]
@@ -724,6 +969,33 @@ public class ChatWebSocketHandlerToolLoopTests
             }
             return Task.FromResult(CompleteWithToolsReply);
         }
+    }
+
+    private sealed class FakeScreenshotTool : ITool
+    {
+        private readonly byte[] _png;
+
+        public FakeScreenshotTool(byte[] png) => _png = png;
+
+        public ToolDefinition Definition { get; } = new(
+            Name: "desktop_screenshot",
+            Description: "Capture the guest framebuffer.",
+            Parameters: JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone());
+
+        public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default) =>
+            Task.FromResult(new ToolResult(true, "captured 8x6", new { bytes = _png, format = "png" }));
+    }
+
+    private sealed class NullCompanionOutbound : SoulCore.Host.Companion.ICompanionOutboundMessenger
+    {
+        public Task<SoulCore.Host.Companion.CompanionOutboundResult> PushAsync(
+            string text,
+            string? contactId = null,
+            string? mediaId = null,
+            bool streamDelta = false,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new SoulCore.Host.Companion.CompanionOutboundResult(
+                true, "frame", contactId ?? "victoria", mediaId, null));
     }
 
     private sealed class FakeAnimationTool : ITool

@@ -750,11 +750,11 @@ internal static class WebApplicationExtensions
                 || scopeEl.ValueKind != JsonValueKind.String
                 || string.IsNullOrWhiteSpace(scopeEl.GetString()))
             {
-                return Results.BadRequest(new { error = "expected { scope: email_send|email_delete|mt4_write }" });
+                return Results.BadRequest(new { error = "expected { scope: email_send|email_delete|email_purge|mt4_write }" });
             }
 
             var scope = scopeEl.GetString()!.Trim().ToLowerInvariant();
-            consent.Grant(scope);
+            SoulCore.Inference.Presence.OperatorConsentGrant.ApplyPostedScope(consent, scope);
             return Results.Json(new { ok = true, scope });
         }).AddEndpointFilter(CompanionEmailAuthFilter);
 

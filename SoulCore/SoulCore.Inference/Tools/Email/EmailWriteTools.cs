@@ -150,10 +150,14 @@ public sealed class EmailPurgeTool : EmailToolBase
         if (Consent is not { } consent || !consent.IsStanding(OperatorConsentGate.EmailPurge))
         {
             Consent?.NotePending(OperatorConsentGate.EmailPurge);
-            return Task.FromResult(new ToolResult(
-                false,
-                EmailToolSupport.BuildPurgeConfirmPrompt(account),
-                null));
+            // Same-turn yes/do it may GrantStanding inside NotePending.
+            if (Consent is not { } afterAsk || !afterAsk.IsStanding(OperatorConsentGate.EmailPurge))
+            {
+                return Task.FromResult(new ToolResult(
+                    false,
+                    EmailToolSupport.BuildPurgeConfirmPrompt(account),
+                    null));
+            }
         }
 
         var uids = EmailToolSupport.ReadStringList(args, "uids");

@@ -96,5 +96,6 @@ public class CompanionOutboundMessengerTests
         var opts = new SoulCore.Config.SoulLoopOptions();
         Assert.False(opts.ProactiveChatEnabled);
         Assert.Equal(0, opts.ProactiveChatIntervalTicks);
+        Assert.Equal(180, opts.ProactiveChatQuietWindowSeconds);
     }
 }

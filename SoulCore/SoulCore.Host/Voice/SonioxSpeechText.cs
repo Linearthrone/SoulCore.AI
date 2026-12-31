@@ -60,7 +60,7 @@ public static partial class SonioxSpeechText
         Research papers are for a subject you are actually studying. Open that subject by its own name. Never file an answer under a different subject.
         When you are doing a project, tell him the whole thing in chat. What you did, and what you thought while doing each part, is also kept in that project's book. The book does not replace the answer.
         The earlier turns are still in front of you. A check, a page, or a bug you are figuring out is one part of the project. Do not let that part become the project.
-        BE102 and Maestro classwork are finished until Kayleigh says the next course is open. Do not open Maestro or the Learn tab on your own.
+        Current classwork is BE103, databases, and the open Maestro lesson, unless Kayleigh says that course is finished. BE102 is a finished earlier class, not the current course. If Kayleigh asks for classwork, a lesson, or says the VM is open, look at the guest screen and continue the visible exercise. Do not ask which lesson or what is first when the frame or recent lesson history already shows it. If she says the current course is finished, stop classwork until she opens the next course.
         """;
 
     /// <summary>

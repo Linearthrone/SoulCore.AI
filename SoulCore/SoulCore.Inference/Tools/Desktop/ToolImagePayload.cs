@@ -125,7 +125,8 @@ public static class ToolImagePayload
         return prepared;
     }
 
-    private static byte[]? TryReadImageBytes(object? data)
+    /// <summary>Raw screenshot bytes from tool <c>Data</c>, or null when none are present.</summary>
+    public static byte[]? TryReadImageBytes(object? data)
     {
         if (data is null)
             return null;
@@ -299,6 +300,14 @@ public static class ToolImagePayload
             return null;
         }
     }
+
+    /// <summary>
+    /// Desk / vision capture tools whose screenshot bytes attach to the tool-loop
+    /// and to chat <c>mediaId</c>.
+    /// </summary>
+    public static bool IsVisionCaptureTool(string? toolName) =>
+        string.Equals(toolName, "desktop_screenshot", StringComparison.Ordinal)
+        || string.Equals(toolName, "browser_capture_tab", StringComparison.Ordinal);
 
     /// <summary>True when the base64 payload starts with a JPEG SOI marker.</summary>
     public static bool LooksLikeJpegBase64(string? b64)

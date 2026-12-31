@@ -77,10 +77,11 @@
         </Border>
 
         <!-- Main content host: one screen at a time. Overlays share the same cell. -->
-        <Grid x:Name="ContentHost" Grid.Row="2" RowDefinitions="*,*,*" Margin="0,0,0,0">
+        <Grid x:Name="ContentHost" Grid.Row="2" RowDefinitions="*,*,*" Margin="0,0,0,0" ClipToBounds="True">
 
           <!-- ═══ Chat (default) ═══ -->
-          <Grid x:Name="ChatScreen" Grid.RowSpan="3" RowDefinitions="Auto,*,Auto" Margin="12,2,12,4">
+          <Grid x:Name="ChatScreen" Grid.RowSpan="3" RowDefinitions="Auto,*,Auto" Margin="12,2,12,4"
+                ClipToBounds="True">
             <Border x:Name="WhileYouWereGonePanel" Grid.Row="0" Classes="card" Margin="0,0,0,6" IsVisible="False">
               <DockPanel LastChildFill="True">
                 <Button DockPanel.Dock="Right" Classes="chrome" Content="×" Padding="6,1"
@@ -96,7 +97,7 @@
             </Border>
 
             <ScrollViewer x:Name="TranscriptScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
+                          HorizontalScrollBarVisibility="Disabled" ClipToBounds="True">
               <StackPanel>
                 <ItemsControl x:Name="TranscriptList">
                   <ItemsControl.ItemTemplate>
@@ -679,19 +680,25 @@
 
         <!-- Bottom chrome: Victoria (left) · Call (center) · Settings (right) -->
         <Grid Grid.Row="3" ColumnDefinitions="*,Auto,*" Margin="16,2,16,14">
-          <Button x:Name="VictoriaButton" Grid.Column="0" Classes="round" Width="46" Height="46"
-                  HorizontalAlignment="Left" VerticalAlignment="Bottom" Click="Victoria_Click"
-                  ToolTip.Tip="Victoria">
-            <!-- PROP-22 v3: sculpted 3D V mark (not the word, not a person icon). -->
-            <TextBlock Text="V" FontSize="22" FontWeight="Black" FontFamily="{DynamicResource DisplayFont}"
-                       Foreground="{DynamicResource AccentBrush}"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Margin="0,-2,0,0">
-              <TextBlock.Effect>
-                <DropShadowEffect BlurRadius="0" OffsetX="0" OffsetY="1.5" Color="#AA000000" Opacity="0.85"/>
-              </TextBlock.Effect>
-            </TextBlock>
-          </Button>
+          <!-- TASK-20261220-235: bond light sits just outside the V button, not a new chrome control. -->
+          <StackPanel Grid.Column="0" Orientation="Horizontal" HorizontalAlignment="Left"
+                      VerticalAlignment="Bottom" Spacing="6">
+            <Button x:Name="VictoriaButton" Classes="round" Width="46" Height="46"
+                    VerticalAlignment="Bottom" Click="Victoria_Click"
+                    ToolTip.Tip="Victoria">
+              <!-- PROP-22 v3: sculpted 3D V mark (not the word, not a person icon). -->
+              <TextBlock Text="V" FontSize="22" FontWeight="Black" FontFamily="{DynamicResource DisplayFont}"
+                         Foreground="{DynamicResource AccentBrush}"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Margin="0,-2,0,0">
+                <TextBlock.Effect>
+                  <DropShadowEffect BlurRadius="0" OffsetX="0" OffsetY="1.5" Color="#AA000000" Opacity="0.85"/>
+                </TextBlock.Effect>
+              </TextBlock>
+            </Button>
+            <Ellipse x:Name="BondLight" Width="8" Height="8" VerticalAlignment="Center"
+                     Fill="{DynamicResource AccentBrush}" IsVisible="False" IsHitTestVisible="True"/>
+          </StackPanel>
           <Button x:Name="CallButton" Grid.Column="1" Classes="round call" Click="CallToggle_Click"
                   ToolTip.Tip="Call — Soniox realtime voice">
             <Path Width="28" Height="28" Stretch="Uniform" Data="{StaticResource IconPhone}"

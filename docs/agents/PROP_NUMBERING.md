@@ -1,12 +1,12 @@
 ---
 type: config
 id: PROP-NUMBERING
-updated: 2026-12-19
+updated: 2026-12-27
 owner: TINA / TT-01
 next_prop_n: 23
-next_task_id: 228
+next_task_id: 265
 highest_prop_n: 22
-highest_task_id: 227
+highest_task_id: 264
 ---
 
 # Ticket numbering registry (TINA + TT-01)
@@ -19,9 +19,9 @@ Reconciled against disk on **2026-12-19**:
 | --- | --- | --- |
 | Next free PROP `N` | **23** | Use for the next new proposal / intake |
 | Highest PROP `N` on disk | **22** | `PROP-22-*` |
-| Next free TASK id | **228** | Use for the next non-PROP `TASK-{date}-{ID}` |
-| Highest TASK id on disk | **227** | `TASK-20261219-227-…` |
-| Active files in `docs/agents/tasks/` | **0** | TASK-224 archived after PR #181 merge |
+| Next free TASK id | **265** | Use for the next non-PROP `TASK-{date}-{ID}` |
+| Highest TASK id on disk | **264** | `TASK-20261227-264-…` |
+| Active files in `docs/agents/tasks/` | **28** | Dec 27 screenshot chain TASK-256–264 archived after live QA-264 Pass |
 
 ## Shared read path (both seats)
 
@@ -120,11 +120,22 @@ Do not allocate PROP-12 or PROP-14 again. Next new root is **23**.
 **Report-only splits (PROP-7…11).** No `PROP-7.1`…`PROP-11.1` ticket files exist. Each shipped off its proposal + intake and filed a Pass report. Do not file these as missing paperwork.
 
 Next free `N`: **23**.  
-Next free TASK id: **228**.
+Next free TASK id: **265**.
 
 ## Open items still represented in `docs/agents/tasks/`
 
-None. TASK-224 archived 2026-12-19 after PR #181 merge and green main Dotnet CI. TASK-225 / 226 / 227 archived the same day.
+- `TASK-20261220-228-PM01-to-FED01.md` — Presence slab clip (P1), FED complete.
+- `TASK-20261220-229-PM01-to-QA01.md` — QA Pass.
+- `TASK-20261220-230-PM01-to-SLOP01.md` — slop findings F1/F2.
+- `TASK-20261220-231-PM01-to-FED01.md` — projector clamp cleanup, FED complete.
+- `TASK-20261220-232-PM01-to-QA01.md` — QA Pass after TASK-231.
+- `TASK-20261220-233-PM01-to-SLOP01.md` — slop audit of clamp cleanup.
+- `TASK-20261220-234-PM01-to-BED01.md` — model-authored Presence proactive chat.
+- `TASK-20261220-235-PM01-to-FED01.md` — bond light beside the V button.
+- `TASK-20261220-236-PM01-to-BED01.md` — count each proactive reach once.
+- `TASK-20261220-237-PM01-to-OPSHOME.md` — Host restarted on 1.1.18.
+- `TASK-20261220-238-PM01-to-QA01.md` — QA Pass.
+- `TASK-20261220-239-PM01-to-SLOP01.md` — slop audit of proactive chat + bond light.
 
 On **2026-12-19** the stale active queue was archived: 113 task files and 190 report files moved to `docs/archive/tasks/` and `docs/archive/reports/`.
 

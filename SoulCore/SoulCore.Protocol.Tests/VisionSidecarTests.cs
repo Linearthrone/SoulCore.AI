@@ -112,6 +112,35 @@ public class VisionSidecarTests
     }
 
     [Fact]
+    public async Task DescribeScreenshot_ReturnsNull_WhenContentEmpty()
+    {
+        var handler = new StubHandler((_, _) =>
+        {
+            var json = """{"choices":[{"message":{"role":"assistant","content":""}}]}""";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        });
+        var http = new HttpClient(handler)
+        {
+            BaseAddress = new Uri("https://api.synthetic.new/openai/v1/")
+        };
+        var client = new OpenAiCompatVisionDescribeClient(
+            http,
+            Options.Create(new InferenceOptions
+            {
+                VisionBaseUrl = "https://api.synthetic.new/openai/v1",
+                VisionModel = "syn:large:vision",
+                VisionApiKey = "test-key"
+            }),
+            NullLogger<OpenAiCompatVisionDescribeClient>.Instance);
+
+        var b64 = Convert.ToBase64String(Encoding.ASCII.GetBytes("not-a-real-image-but-long-enough"));
+        Assert.Null(await client.DescribeScreenshotAsync("desktop_screenshot", new[] { b64 }));
+    }
+
+    [Fact]
     public async Task DescribeScreenshot_ReturnsNull_WhenNotConfigured()
     {
         var http = new HttpClient { BaseAddress = new Uri("https://api.synthetic.new/openai/v1/") };

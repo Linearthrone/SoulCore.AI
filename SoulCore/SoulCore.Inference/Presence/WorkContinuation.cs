@@ -47,10 +47,26 @@ public static class WorkContinuation
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>
-    /// Kayleigh closed the current course. A standing BE102 / Maestro row must not stay live.
+    /// Kayleigh closed the current course (BE103). A finished earlier class such as
+    /// BE102 does not close the live course.
     /// </summary>
     private static readonly Regex CourseClosed = new(
-        @"\b(?:no(?:\s+more)?\s+(?:lessons?|classwork|coursework)|(?:course|class|be-?102)\s+is\s+(?:finished|done|complete|over)|(?:finished|completed|done)\s+(?:with\s+)?(?:that\s+|the\s+|this\s+)?(?:course|class|be-?102)|leave\s+maestro\s+alone|don'?t\s+(?:go\s+(?:back\s+)?to|open|touch)\s+maestro)\b",
+        @"\b(?:no(?:\s+more)?\s+(?:lessons?|classwork|coursework)|(?:course|class|be-?103)\s+is\s+(?:finished|done|complete|over)|(?:finished|completed|done)\s+(?:with\s+)?(?:that\s+|the\s+|this\s+)?(?:course|class|be-?103)|leave\s+maestro\s+alone|don'?t\s+(?:go\s+(?:back\s+)?to|open|touch)\s+maestro)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>BE102 is a finished earlier class, not the live course.</summary>
+    private static readonly Regex PriorCourseOnly = new(
+        @"\bbe-?102\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex PriorCourseFinished = new(
+        @"\bbe-?102\b[\s\S]{0,80}\b(?:finished|done|complete|over)\b|" +
+        @"\b(?:finished|done|complete|over)\b[\s\S]{0,40}\bbe-?102\b|" +
+        @"\bbe-?102 and maestro classwork are finished\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    private static readonly Regex CurrentCourseCue = new(
+        @"\b(?:be-?103|sql|databases?|select|authors|maestro|classwork|coursework|lessons?|learn\s+tab)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex Handoff = new(
@@ -64,6 +80,7 @@ public static class WorkContinuation
         return name.StartsWith("desktop_", StringComparison.Ordinal)
                || name.StartsWith("browser_", StringComparison.Ordinal)
                || name.StartsWith("guest_", StringComparison.Ordinal)
+               || name.StartsWith("email_", StringComparison.Ordinal)
                || name is "list_desktop_windows" or "focus_desktop_window";
     }
 
@@ -74,14 +91,96 @@ public static class WorkContinuation
         => !string.IsNullOrWhiteSpace(userText) && CourseClosed.IsMatch(userText);
 
     private static readonly Regex CourseAsk = new(
-        @"\b(?:maestro|be-?102|lessons?|classwork|coursework)\b",
+        @"\b(?:maestro|be-?103|lessons?|classwork|coursework|sql(?:\s+lesson)?|databases?)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>She is being asked to do the course, not told that it is finished.</summary>
     public static bool IsCourseAsk(string? userText)
         => !IsCourseClosed(userText)
            && !string.IsNullOrWhiteSpace(userText)
+           && !IsPriorCourseOnly(userText)
            && CourseAsk.IsMatch(userText);
+
+    private static readonly Regex LessonWork = new(
+        @"\b(?:classwork|coursework|maestro|be-?103|learn\s+tab|sql(?:\s+lesson)?|databases?)\b|" +
+        @"\b(?:do|start|continue|complete|finish|work\s+on)\b[\s\S]{0,40}\b(?:the\s+|this\s+|current\s+)?(?:lesson|classwork|coursework)\b|" +
+        @"\b(?:lesson|classwork)\s+(?:is\s+|was\s+)?(?:started|open|pulled\s+up|ready)\b|" +
+        @"\b(?:the\s+)?(?:vm|virtual\s*box|ksdevice)\s+is\s+open\b|" +
+        @"\blesson\s+is\s+started\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>
+    /// Kayleigh started classwork, said the VM is open, or asked her to do the lesson.
+    /// A BE102-only mention is the finished earlier class, not current work.
+    /// </summary>
+    public static bool IsLessonWork(string? userText)
+        => !IsCourseClosed(userText)
+           && !string.IsNullOrWhiteSpace(userText)
+           && !IsPriorCourseOnly(userText)
+           && (LessonWork.IsMatch(userText) || IsCourseAsk(userText));
+
+    /// <summary>
+    /// True when the line is only about finished BE102, with no current-course cue.
+    /// </summary>
+    public static bool IsPriorCourseOnly(string? text)
+        => !string.IsNullOrWhiteSpace(text)
+           && PriorCourseOnly.IsMatch(text)
+           && !CurrentCourseCue.IsMatch(text);
+
+    /// <summary>
+    /// Durable transcript or episodic text from the live BE103 / SQL / Maestro lesson.
+    /// </summary>
+    public static bool LooksLikeCurrentLessonThread(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)
+            || IsPriorCourseOnly(text)
+            || PriorCourseFinished.IsMatch(text)
+            || IsCourseClosed(text)
+            || IsLessonInstructionNag(text))
+            return false;
+        return CurrentCourseCue.IsMatch(text) || LessonWork.IsMatch(text);
+    }
+
+    private static readonly Regex MailCleanup = new(
+        @"\b(?:clean(?:\s+up)?|tidy|purge|sweep|empty)\b[\s\S]{0,40}\b(?:e-?mails?|inbox|mail|junk)\b|" +
+        @"\b(?:inbox|e-?mail|mail)\b[\s\S]{0,32}\b(?:clean(?:\s+up)?|tidy|purge|junk)\b|" +
+        @"\bemail_purge\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    public static bool IsMailCleanup(string? userText)
+        => !string.IsNullOrWhiteSpace(userText) && MailCleanup.IsMatch(userText);
+
+    private static readonly Regex LessonNag = new(
+        @"\b(?:name|tell\s+me|what(?:'s| is))\b[\s\S]{0,40}\b(?:first\s+)?(?:exercise|lesson)\b|" +
+        @"\bwhich\s+lesson\b|" +
+        @"\bwhat\s+(?:should|do)\s+i\s+(?:start|do)\s+(?:with|on)\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    /// <summary>Proactive nag asking Kayleigh to name the open lesson.</summary>
+    public static bool IsLessonInstructionNag(string? text)
+        => !string.IsNullOrWhiteSpace(text) && LessonNag.IsMatch(text);
+
+    /// <summary>
+    /// Recent Presence turns still show an open lesson. A later course-closed
+    /// line wins.
+    /// </summary>
+    public static bool LooksLikeOpenLesson(IEnumerable<string?> recentTexts)
+    {
+        if (recentTexts is null)
+            return false;
+        var open = false;
+        foreach (var raw in recentTexts)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+            if (IsCourseClosed(raw))
+                open = false;
+            else if (IsLessonWork(raw) || LooksLikeCurrentLessonThread(raw))
+                open = true;
+        }
+
+        return open;
+    }
 
     /// <summary>Stop, or the course she was assigned is finished. Either one ends the live pass.</summary>
     public static bool IsHandsOff(string? userText)
@@ -212,10 +311,19 @@ public static class WorkContinuation
     /// </summary>
     public static bool ShouldKeepGoing(string? userText, string? reply, bool usedWorkTools)
     {
-        if (IsUserStop(userText))
+        if (IsUserStop(userText) || IsCourseClosed(userText))
             return false;
         if (HitToolCap(reply) || HitEmptyAfterTools(reply))
             return true;
+
+        var assignedWork = IsLessonWork(userText) || IsMailCleanup(userText);
+        if (assignedWork)
+        {
+            if (!usedWorkTools)
+                return true;
+            return !IsHandoff(reply);
+        }
+
         if (!usedWorkTools)
             return false;
         if (IsHandoff(reply))

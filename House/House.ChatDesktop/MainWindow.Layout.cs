@@ -28,8 +28,8 @@ public partial class MainWindow
             EnsureWindowOnScreen();
             FitToWorkingArea();
             _lastLockedSize = new Size(Width, Height);
-            PresenceStartupLog.Write(
-                $"MainWindow opened at {Position.X},{Position.Y} size {Width}x{Height} state={WindowState}");
+            LogOpenedLayout();
+            PersistLayoutNow();
         };
         Closing += (_, _) => PersistLayoutNow();
         PropertyChanged += MainWindow_LayoutPropertyChanged;
@@ -160,27 +160,39 @@ public partial class MainWindow
         if (areas.Count == 0)
             return;
 
-        var scaling = DesktopScaling <= 0 ? 1.0 : DesktopScaling;
-        var area = Screens.ScreenFromWindow(this)?.WorkingArea ?? areas[0];
-        var maxHeight = area.Height / scaling - 16;
-        if (Height <= maxHeight)
+        var screen = Screens.ScreenFromWindow(this);
+        var scaling = PresenceSlabFit.ResolveScaling(DesktopScaling, screen?.Scaling ?? 0);
+        var area = screen?.WorkingArea ?? areas[0];
+        if (!PresenceSlabFit.TryShrinkToFit(
+                Width, Height, MinWidth, MinHeight, area, scaling, out var width, out var height))
             return;
 
-        var height = Math.Max(MinHeight, maxHeight);
-        var width = Math.Max(MinWidth, LocalUiSettings.WidthForHeight(height));
         _applyingLayout = true;
         try
         {
             Width = width;
-            Height = Math.Max(height, LocalUiSettings.HeightForWidth(width));
+            Height = height;
             var pos = Position;
             var y = Math.Max(area.Y, Math.Min(pos.Y, area.Bottom - (int)Math.Round(Height * scaling)));
             Position = new PixelPoint(pos.X, y);
+            PresenceStartupLog.Write(
+                $"FitToWorkingArea shrunk to {Width}x{Height} for work {area.Width}x{area.Height} scaling={scaling:0.###}");
         }
         finally
         {
             _applyingLayout = false;
         }
+    }
+
+    private void LogOpenedLayout()
+    {
+        var screen = Screens.ScreenFromWindow(this);
+        var area = screen?.WorkingArea;
+        PresenceStartupLog.Write(
+            $"MainWindow opened at {Position.X},{Position.Y} size {Width}x{Height} state={WindowState} " +
+            $"client={ClientSize.Width:0.##}x{ClientSize.Height:0.##} desktopScaling={DesktopScaling:0.###} " +
+            $"renderScaling={RenderScaling:0.###} screenScaling={screen?.Scaling:0.###} " +
+            $"work={(area is { } a ? $"{a.Width}x{a.Height}@{a.X},{a.Y}" : "none")}");
     }
 
     private void EnsureWindowOnScreen()
