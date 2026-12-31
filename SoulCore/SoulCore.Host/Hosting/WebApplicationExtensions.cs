@@ -36,6 +36,9 @@ internal static class WebApplicationExtensions
             KeepAliveInterval = TimeSpan.FromSeconds(30)
         });
 
+        // GLS-1: no-op unless Companion:AllowedWebOrigins lists an origin.
+        app.UseCors(CompanionWebCors.PolicyName);
+
         var wsPath = string.IsNullOrWhiteSpace(chatWsOptions.Path) ? "/ws" : chatWsOptions.Path;
         if (!wsPath.StartsWith('/'))
             wsPath = "/" + wsPath;
@@ -51,14 +54,16 @@ internal static class WebApplicationExtensions
 
             // BED-155 / SEC-152: fail-closed companion token when SOULCORE_COMPANION_API_TOKEN is set.
             // Accept Authorization: Bearer <token> or X-Api-Key: <token>. Never log secret values.
+            // GLS-1: also accept ?token= here, because the Even Hub glasses app runs in a phone
+            // WebView and the browser WebSocket API cannot attach headers to an upgrade.
             var companionToken = CompanionWsAuth.ResolveConfiguredToken(context.RequestServices.GetService<IConfiguration>());
-            var authOutcome = CompanionWsAuth.Evaluate(context.Request, companionToken);
+            var authOutcome = CompanionWsAuth.Evaluate(context.Request, companionToken, allowQueryToken: true);
             if (authOutcome is CompanionWsAuth.AuthOutcome.Missing or CompanionWsAuth.AuthOutcome.Invalid)
             {
                 var wsAuthLogger = context.RequestServices
                     .GetRequiredService<ILoggerFactory>()
                     .CreateLogger("SoulCore.Host.Ws.CompanionAuth");
-                var headerSource = CompanionWsAuth.DescribeHeaderSource(context.Request);
+                var headerSource = CompanionWsAuth.DescribeHeaderSource(context.Request, allowQueryToken: true);
                 wsAuthLogger.LogWarning(
                     "WS upgrade rejected: companion auth failed ({Safe})",
                     CompanionWsAuth.FormatLogSafe(authOutcome, headerSource));

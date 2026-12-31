@@ -124,6 +124,10 @@ var safetyOptions = builder.Configuration
     .GetSection(SafetyOptions.SectionName)
     .Get<SafetyOptions>() ?? new SafetyOptions();
 
+var companionOptions = builder.Configuration
+    .GetSection(CompanionOptions.SectionName)
+    .Get<CompanionOptions>() ?? new CompanionOptions();
+
 // SEC-004: V1 bind = 127.0.0.1 only. Refuse non-loopback without explicit future SEC gate.
 if (!IsLoopback(bindOptions.BindAddress))
 {
@@ -139,7 +143,8 @@ builder.Services
     .AddInference(inferenceOptions)
     .AddTools()
     .AddCompanion(unrealOptions)
-    .AddVoice(voiceOptions);
+    .AddVoice(voiceOptions)
+    .AddCompanionWebCors(companionOptions);
 
 var app = builder.Build();
 
