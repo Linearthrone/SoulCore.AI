@@ -143,10 +143,11 @@ public class ChatContextBuilderTests
 
         Assert.Equal(0, dropped);
         Assert.Contains("[Memory]", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-17T15:00:00.000Z | today afternoon note", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-17T08:00:00.000Z | today morning note", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-12T12:00:00.000Z | last week walk", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-10T09:00:00.000Z | older semantic hit about tea", block, StringComparison.Ordinal);
+        Assert.Contains("| today afternoon note", block, StringComparison.Ordinal);
+        Assert.Contains("| today morning note", block, StringComparison.Ordinal);
+        Assert.Contains("| last week walk", block, StringComparison.Ordinal);
+        Assert.Contains("| older semantic hit about tea", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-11-17T15:00:00.000Z", block, StringComparison.Ordinal);
 
         var afternoon = block.IndexOf("today afternoon note", StringComparison.Ordinal);
         var morning = block.IndexOf("today morning note", StringComparison.Ordinal);

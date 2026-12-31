@@ -21,7 +21,8 @@ public static class MemorySteeringGuidance
         Marker + "\n" +
         "The [Memory] lines above are your lived records — how-to and continuity, not flavor. " +
         "Follow the steps they already name. " +
-        "When a line starts with occurred_at, that stamp is from the store — order days from it; do not invent a clock.";
+        "Memory line stamps are local time with relative age from the store. " +
+        "For the current clock, weekday, and time of day, use the [Now] block — do not invent a different one.";
 
     /// <summary>One matched procedure line ready for the preamble.</summary>
     public readonly record struct KnownProcedureLine(

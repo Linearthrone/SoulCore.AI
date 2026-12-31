@@ -1,3 +1,4 @@
+using SoulCore.Core;
 using SoulCore.Inference.Presence;
 using SoulCore.Memory;
 
@@ -60,14 +61,20 @@ public static class MemoryTape
         return ordered;
     }
 
-    /// <summary>Prompt line: occurred_at then content.</summary>
-    public static string FormatLine(MemoryRecallLine line)
+    /// <summary>Prompt line: local stamp + relative age, then content.</summary>
+    public static string FormatLine(
+        MemoryRecallLine line,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? timeZone = null)
     {
         var content = line.Content?.Trim() ?? string.Empty;
         var at = line.OccurredAt?.Trim() ?? string.Empty;
         if (string.IsNullOrEmpty(at))
             return content;
-        return at + " | " + content;
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? NowClock.ResolveTimeZone(null);
+        var stamp = NowClock.FormatMemoryStamp(at, now, zone);
+        return stamp + " | " + content;
     }
 
     /// <summary>
@@ -88,19 +95,22 @@ public static class MemoryTape
         int budget,
         DateTimeOffset? utcNow = null,
         string? linePrefix = null,
-        int? maxLines = null)
+        int? maxLines = null,
+        TimeZoneInfo? timeZone = null)
     {
         if (lines is null || lines.Count == 0)
             return (string.Empty, 0);
 
-        var ordered = OrderTodayFirst(lines, utcNow);
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? NowClock.ResolveTimeZone(null);
+        var ordered = OrderTodayFirst(lines, now);
         const string header = "[Memory]\n";
         var prefix = linePrefix ?? string.Empty;
         var kept = new List<string>(ordered.Count);
         var blankDropped = 0;
         for (var i = 0; i < ordered.Count; i++)
         {
-            var formatted = FormatLine(ordered[i]);
+            var formatted = FormatLine(ordered[i], now, zone);
             if (string.IsNullOrWhiteSpace(formatted))
             {
                 blankDropped++;

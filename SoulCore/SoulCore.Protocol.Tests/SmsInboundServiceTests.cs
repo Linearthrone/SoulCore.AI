@@ -123,14 +123,16 @@ public class SmsInboundServiceTests
             utcNow: now);
 
         Assert.Contains("[Memory]", p, StringComparison.Ordinal);
-        Assert.Contains("- 2026-11-19T08:00:00.000Z | today episode coffee", p, StringComparison.Ordinal);
-        Assert.Contains("- 2026-11-10T09:00:00.000Z | older episode tea", p, StringComparison.Ordinal);
+        Assert.Contains("| today episode coffee", p, StringComparison.Ordinal);
+        Assert.Contains("| older episode tea", p, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-11-10T09:00:00.000Z", p, StringComparison.Ordinal);
         Assert.True(
             p.IndexOf("today episode coffee", StringComparison.Ordinal)
             < p.IndexOf("older episode tea", StringComparison.Ordinal));
         // PROP-18.12 F1: same chronology steering as desk after [Memory].
         Assert.Contains(MemorySteeringGuidance.Marker, p, StringComparison.Ordinal);
-        Assert.Contains("do not invent a clock", p, StringComparison.Ordinal);
+        Assert.Contains("[Now]", MemorySteeringGuidance.Block, StringComparison.Ordinal);
+        Assert.Contains("do not invent a different one", p, StringComparison.Ordinal);
     }
 
     [Fact]

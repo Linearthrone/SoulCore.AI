@@ -17,4 +17,11 @@ public sealed class HostBindOptions
     /// while the desk connects to the wrong port.
     /// </summary>
     public int Port { get; set; } = 7710;
+
+    /// <summary>
+    /// Operator's IANA time zone for the prompt [Now] block and memory stamps.
+    /// Default America/New_York (Windows falls back to Eastern Standard Time).
+    /// Override with <c>SOULCORE_Host__TimeZoneId</c>.
+    /// </summary>
+    public string TimeZoneId { get; set; } = "America/New_York";
 }

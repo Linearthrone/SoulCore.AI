@@ -54,6 +54,7 @@ public sealed class ChatSendHandler
     private readonly PrivateJournalKeeper? _journal;
     private readonly IVictoriaProjectBookStore? _projectBooks;
     private readonly IFocusBoard? _focus;
+    private readonly HostBindOptions _host;
     private readonly ILogger<ChatSendHandler> _logger;
 
     public ChatSendHandler(
@@ -82,7 +83,8 @@ public sealed class ChatSendHandler
         InferenceRuntimeSelection? runtimeSelection = null,
         PrivateJournalKeeper? journal = null,
         IVictoriaProjectBookStore? projectBooks = null,
-        IFocusBoard? focus = null)
+        IFocusBoard? focus = null,
+        IOptions<HostBindOptions>? host = null)
     {
         _inference = inference ?? throw new ArgumentNullException(nameof(inference));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
@@ -110,6 +112,7 @@ public sealed class ChatSendHandler
         _journal = journal;
         _projectBooks = projectBooks;
         _focus = focus;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     public async Task HandleAsync(
@@ -587,7 +590,10 @@ public sealed class ChatSendHandler
             var lines = new List<WakeContinuity.ExchangeLine>(recent.Count);
             foreach (var row in recent)
                 lines.Add(new WakeContinuity.ExchangeLine(row.Role, row.Content, row.OccurredAt));
-            return WakeContinuity.BuildLeftOffBlock(lines);
+            return WakeContinuity.BuildLeftOffBlock(
+                lines,
+                DateTimeOffset.UtcNow,
+                NowClock.ResolveTimeZone(_host.TimeZoneId));
         }
         catch (Exception ex)
         {

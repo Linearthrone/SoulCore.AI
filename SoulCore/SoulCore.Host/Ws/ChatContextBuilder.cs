@@ -1,5 +1,7 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
@@ -45,6 +47,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     private readonly IVictoriaActivitiesLogStore? _activitiesLog;
     private readonly IFocusBoard? _focus;
     private readonly IChatTranscriptStore? _transcript;
+    private readonly HostBindOptions _host;
     private readonly ILogger<ChatContextBuilder> _logger;
 
     public ChatContextBuilder(
@@ -59,7 +62,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IVictoriaJournalStore? journals = null,
         IVictoriaActivitiesLogStore? activitiesLog = null,
         IFocusBoard? focus = null,
-        IChatTranscriptStore? transcript = null)
+        IChatTranscriptStore? transcript = null,
+        IOptions<HostBindOptions>? host = null)
     {
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
@@ -73,6 +77,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         _activitiesLog = activitiesLog;
         _focus = focus;
         _transcript = transcript;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     /// <inheritdoc />
@@ -138,6 +143,9 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             emotionPreamble.Length);
 
         var focusBlock = await LoadFocusBlockAsync(cancellationToken).ConfigureAwait(false);
+        var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+        var utcNow = DateTimeOffset.UtcNow;
+        var nowBlock = NowClock.BuildNowBlock(utcNow, zone, newestContact, _host.TimeZoneId);
         var preamble = BuildContextPreamble(
             floors,
             datedMemories,
@@ -146,7 +154,10 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             contextTraits,
             growthTraits,
             daybookLines,
-            focusBlock: focusBlock);
+            focusBlock: focusBlock,
+            utcNow: utcNow,
+            nowBlock: nowBlock,
+            timeZone: zone);
 
         if (useToolLoop)
         {
@@ -187,11 +198,15 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IReadOnlyList<GrowthTraitLine>? growthTraits = null,
         IReadOnlyList<DaybookTape.DaybookLine>? daybookLines = null,
         DateTimeOffset? utcNow = null,
-        string? focusBlock = null)
+        string? focusBlock = null,
+        string? nowBlock = null,
+        TimeZoneInfo? timeZone = null)
     {
         ArgumentNullException.ThrowIfNull(emotionPreamble);
 
         var safeMemories = MemoryTape.StripUntrusted(recentMemories);
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? NowClock.ResolveTimeZone(null);
 
         var identityBlock = BuildIdentityBlock();
         var mindBlock = VictoriaMindBlock.Build(
@@ -199,7 +214,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             compassLines: compassLines,
             contextTraits: contextTraits,
             growthTraits: growthTraits);
-        var identityMind = identityBlock + mindBlock;
+        var clock = string.IsNullOrWhiteSpace(nowBlock) ? "" : nowBlock.TrimEnd() + "\n\n";
+        var identityMind = identityBlock + clock + mindBlock;
         var focus = string.IsNullOrWhiteSpace(focusBlock) ? "" : "\n\n" + focusBlock.Trim();
 
         // Reserve room for memory steering so it stays with [Memory], not after emotion.
@@ -212,13 +228,14 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         var (daybookBlock, _) = DaybookTape.BuildDaybookBlock(
             daybookLines ?? Array.Empty<DaybookTape.DaybookLine>(),
             daybookBudget,
-            utcNow);
+            now);
         remaining -= daybookBlock.Length;
 
-        var (memoryBlock, droppedMemoryCount) = BuildMemoryBlock(
+        var (memoryBlock, droppedMemoryCount) = MemoryTape.BuildMemoryBlock(
             safeMemories,
             Math.Max(0, remaining),
-            utcNow);
+            now,
+            timeZone: zone);
 
         if (droppedMemoryCount > 0)
             memoryBlock += $"\n({droppedMemoryCount} older memories truncated)";
@@ -565,6 +582,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     public static (string Block, int DroppedCount) BuildMemoryBlock(
         IReadOnlyList<MemoryRecallLine> recentMemories,
         int budget,
-        DateTimeOffset? utcNow = null) =>
-        MemoryTape.BuildMemoryBlock(recentMemories, budget, utcNow);
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? timeZone = null) =>
+        MemoryTape.BuildMemoryBlock(recentMemories, budget, utcNow, timeZone: timeZone);
 }

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
@@ -19,19 +21,22 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
     private readonly IChatTranscriptStore? _transcript;
     private readonly IEmotionState? _emotion;
     private readonly IGrowthService? _growth;
+    private readonly HostBindOptions _host;
 
     public VictoriaMindBlockBuilder(
         ICharter charter,
         IMemoryStore? memory = null,
         IEmotionState? emotion = null,
         IGrowthService? growth = null,
-        IChatTranscriptStore? transcript = null)
+        IChatTranscriptStore? transcript = null,
+        IOptions<HostBindOptions>? host = null)
     {
         _charter = charter ?? throw new ArgumentNullException(nameof(charter));
         _memory = memory;
         _emotion = emotion;
         _growth = growth;
         _transcript = transcript;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     /// <inheritdoc />
@@ -68,16 +73,29 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
                 }
             }
 
-            return VictoriaMindBlock.Build(
+            var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+            var nowBlock = NowClock.BuildNowBlock(
+                DateTimeOffset.UtcNow,
+                zone,
+                newestContact,
+                _host.TimeZoneId);
+            var mind = VictoriaMindBlock.Build(
                 floors,
                 compassLines: compass,
                 contextTraits: context,
                 growthTraits: growth);
+            return nowBlock + mind;
         }
         catch
         {
             // Still emit resting Mid defaults so callers can speak as her.
-            return VictoriaMindBlock.Build(Array.Empty<VictoriaMindBlock.FloorLine>());
+            var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+            var nowBlock = NowClock.BuildNowBlock(
+                DateTimeOffset.UtcNow,
+                zone,
+                lastHumanContactUtc: null,
+                _host.TimeZoneId);
+            return nowBlock + VictoriaMindBlock.Build(Array.Empty<VictoriaMindBlock.FloorLine>());
         }
     }
 
