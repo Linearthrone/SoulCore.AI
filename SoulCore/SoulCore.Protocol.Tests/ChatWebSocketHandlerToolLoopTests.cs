@@ -594,10 +594,16 @@ public class ChatWebSocketHandlerToolLoopTests
         var done = frames.FirstOrDefault(f => f.Type == SoulCoreFrameTypes.ChatDone);
         Assert.NotNull(done);
         Assert.Equal("Hello.", done!.Payload?.GetProperty("text").GetString());
-        Assert.True(requestCts.IsCancellationRequested, "episodic write should have aborted request CT");
+        // Speak starts before bookkeeping; a cancelled request CT must not block it.
         Assert.Single(unreal.SpeakCalls);
         Assert.Equal("Hello.", unreal.SpeakCalls[0]);
         Assert.False(unreal.IsConnected, "UE connected must not be required for SpeakAsync attempt");
+
+        // Background episodic write still fires and may cancel the request CT after speak.
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (!requestCts.IsCancellationRequested && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        Assert.True(requestCts.IsCancellationRequested, "background episodic write should still abort request CT");
     }
 
     // ---------------------------------------------------------------------
@@ -661,6 +667,10 @@ public class ChatWebSocketHandlerToolLoopTests
             m => m.Role == "assistant" && (m.Content ?? "").Contains("Tree Stories", StringComparison.Ordinal));
         Assert.False(inference.CompleteAsyncCalled);
 
+        // Episodic write is backgrounded after speak — wait briefly for it.
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (memory.Written.Count == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
         var episode = Assert.Single(memory.Written);
         Assert.Contains("Kayleigh said: continue the lesson", episode, StringComparison.Ordinal);
         Assert.Contains("I replied: Continuing from the video.", episode, StringComparison.Ordinal);

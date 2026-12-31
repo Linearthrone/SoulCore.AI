@@ -162,8 +162,9 @@ public class ChatContextBuilderTests
     public void BuildMemoryBlock_TightBudget_KeepsTodayDropsOlder()
     {
         var now = new DateTimeOffset(2026, 11, 17, 18, 0, 0, TimeSpan.Zero);
-        var todayLine = "2026-11-17T12:00:00.000Z | today keep me";
-        var olderLine = "2026-11-01T12:00:00.000Z | older drop me when tight";
+        var zone = NowClock.ResolveTimeZone("America/New_York");
+        var todayStamp = NowClock.FormatMemoryStamp("2026-11-17T12:00:00.000Z", now, zone);
+        var todayLine = todayStamp + " | today keep me";
         // Header "[Memory]\n" (9) + todayLine + "\n\n" (2) ≈ 9 + todayLine.Length + 2
         var budget = 9 + todayLine.Length + 2 + 5;
 
@@ -174,13 +175,13 @@ public class ChatContextBuilderTests
                 new MemoryRecallLine("today keep me", "2026-11-17T12:00:00.000Z"),
             },
             budget,
-            utcNow: now);
+            utcNow: now,
+            timeZone: zone);
 
         Assert.True(dropped >= 1);
         Assert.Contains("today keep me", block, StringComparison.Ordinal);
         Assert.DoesNotContain("older drop me when tight", block, StringComparison.Ordinal);
         Assert.Contains(todayLine, block, StringComparison.Ordinal);
-        _ = olderLine;
     }
 
     [Fact]

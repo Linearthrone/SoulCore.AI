@@ -93,6 +93,12 @@ public sealed class LocalUiSettings
     /// </summary>
     public string? LastPresenceSeenAtUtc { get; set; }
 
+    /// <summary>
+    /// Global hold-to-talk chord (modifier-only). Default <c>Ctrl+Alt</c>.
+    /// Windows WH_KEYBOARD_LL; ignored on other OS.
+    /// </summary>
+    public string PushToTalkHotkey { get; set; } = "Ctrl+Alt";
+
     public static string StorePath =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),

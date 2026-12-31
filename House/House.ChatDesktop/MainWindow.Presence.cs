@@ -536,6 +536,88 @@ public partial class MainWindow
         PttButton.AddHandler(PointerCaptureLostEvent, PttCaptureLost, RoutingStrategies.Tunnel);
     }
 
+    /// <summary>
+    /// Global Ctrl+Alt (configurable) hold-to-talk via WH_KEYBOARD_LL. Uses the
+    /// streaming Call path; the on-screen button keeps the batch /api/stt path.
+    /// </summary>
+    private void WireGlobalPushToTalkHotkey()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            AppendSystemNotice("Global push-to-talk hotkey is Windows-only.");
+            return;
+        }
+
+        var chord = _uiSettings.PushToTalkHotkey;
+        if (!GlobalPushToTalkHotkey.TryParseChord(chord, out _, out var error))
+        {
+            AppendSystemNotice($"Push-to-talk hotkey invalid ({error}) — using Ctrl+Alt.");
+            chord = "Ctrl+Alt";
+        }
+
+        _globalPtt.Pressed += () => Dispatcher.UIThread.Post(() => _ = OnGlobalPttPressedAsync());
+        _globalPtt.Released += () => Dispatcher.UIThread.Post(() => _ = OnGlobalPttReleasedAsync());
+        _globalPtt.Start(chord);
+        AppendSystemNotice($"Global push-to-talk armed — hold {chord}");
+    }
+
+    private async Task OnGlobalPttPressedAsync()
+    {
+        if (_hotkeyPttHeld)
+            return;
+        _hotkeyPttHeld = true;
+
+        // Barge-in: new press while she is speaking cancels playback + in-flight reply.
+        if (_sheSpeaking || (_callPlayer is not null && _callActive))
+        {
+            _callPlayer.Stop();
+            CallSphere?.SetSpeaking(false);
+            _sheSpeaking = false;
+            _callMic.Muted = false;
+            await _ws.SendVoiceCallBargeInAsync().ConfigureAwait(true);
+        }
+
+        if (!_callActive)
+        {
+            await StartCallAsync().ConfigureAwait(true);
+            if (!_callActive)
+            {
+                _hotkeyPttHeld = false;
+                if (PttHintText is not null)
+                    PttHintText.Text = _ws.LastError ?? "Call start failed for hotkey PTT.";
+                return;
+            }
+        }
+
+        _callMic.Muted = false;
+        if (!_callMic.IsRunning)
+        {
+            _callMic.ChunkReady -= OnCallMicChunk;
+            _callMic.ChunkReady += OnCallMicChunk;
+            _callMic.Start();
+        }
+
+        SetPttLive(true);
+        if (PttHintText is not null)
+            PttHintText.Text = "Hotkey listening… release to send.";
+        if (CallStatusText is not null)
+            CallStatusText.Text = "Listening…";
+    }
+
+    private async Task OnGlobalPttReleasedAsync()
+    {
+        if (!_hotkeyPttHeld)
+            return;
+        _hotkeyPttHeld = false;
+
+        // Stop sending mic audio; flush the accumulated Soniox utterance into one turn.
+        _callMic.Muted = true;
+        await _ws.SendVoiceCallFlushAsync().ConfigureAwait(true);
+        SetPttLive(false);
+        if (PttHintText is not null)
+            PttHintText.Text = "Hotkey released — finishing utterance…";
+    }
+
     private async Task RefreshVoiceStatusAsync()
     {
         var h = await _voice.GetHealthAsync();
@@ -1206,6 +1288,11 @@ public partial class MainWindow
     {
         var speaking = ReadPayloadBool(frame, "speaking") == true;
         var level = ReadPayloadDouble(frame, "level") ?? (speaking ? 0.55 : 0.1);
+        _sheSpeaking = speaking;
+        // Gate the mic while TTS plays so she does not hear herself / cut herself off.
+        // Keep the mic open when the operator is actively holding push-to-talk (barge-in).
+        if (_callActive)
+            _callMic.Muted = speaking && !_hotkeyPttHeld;
         CallSphere?.SetSpeaking(speaking, level);
         if (CallStatusText is not null)
             CallStatusText.Text = speaking ? "Speaking…" : (_callActive ? "Listening…" : "");

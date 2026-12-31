@@ -578,7 +578,8 @@ public sealed class ChatSendHandler
                     "VoicePath timing: tts_start mode=call frame={FrameId} since_llm_ms={Ms}",
                     correlationId,
                     (DateTimeOffset.UtcNow - llmDoneAt).TotalMilliseconds);
-                await _voiceCall.StreamReplyAsync(socket, correlationId, reply, cancellationToken)
+                await _voiceCall
+                    .StreamReplyAsync(socket, correlationId, reply, connectionSessionId, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (Exception ex)

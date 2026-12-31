@@ -108,7 +108,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         // PROP-20.30: Host selects ≤3 context traits (tags + 24h fresh + flat-affect filter).
         // PROP-20.34: reuse label from the single emotion snapshot (no second GetAsync).
         // Freshness uses the newest human transcript turn — not recalled episodic lines.
-        var newestContact = await ResolveNewestHumanContactUtcAsync(cancellationToken)
+        var newestContact = await ResolveNewestHumanContactUtcAsync(datedMemories, cancellationToken)
             .ConfigureAwait(false);
         var contextTraits = VictoriaMindBlock.SelectContextTraits(
             userText,
@@ -370,7 +370,9 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         }
     }
 
-    private async Task<DateTimeOffset?> ResolveNewestHumanContactUtcAsync(CancellationToken cancellationToken)
+    private async Task<DateTimeOffset?> ResolveNewestHumanContactUtcAsync(
+        IReadOnlyList<MemoryRecallLine> datedMemories,
+        CancellationToken cancellationToken)
     {
         if (_transcript is not null)
         {
@@ -388,7 +390,10 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             }
         }
 
-        return null;
+        // Soft fallback when the transcript is empty (tests / first boot).
+        // datedMemories already omit SoulLoop reflections via RecallRecentDatedAsync.
+        return VictoriaMindBlock.NewestContactUtc(
+            datedMemories.Select(m => (string?)m.OccurredAt));
     }
 
     private async Task<(string Preamble, string? Label)> LoadEmotionPreambleAndLabelSafeAsync(

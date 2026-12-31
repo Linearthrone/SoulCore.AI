@@ -7,10 +7,18 @@ public sealed class CallMicStreamer : IDisposable
 {
     private WaveInEvent? _waveIn;
     private bool _running;
+    private volatile bool _muted;
 
     public event Action<byte[]>? ChunkReady;
 
     public bool IsRunning => _running;
+
+    /// <summary>When true, capture keeps running but chunks are dropped (TTS mic gate).</summary>
+    public bool Muted
+    {
+        get => _muted;
+        set => _muted = value;
+    }
 
     public void Start()
     {
@@ -22,7 +30,7 @@ public sealed class CallMicStreamer : IDisposable
         };
         _waveIn.DataAvailable += (_, e) =>
         {
-            if (e.BytesRecorded <= 0) return;
+            if (_muted || e.BytesRecorded <= 0) return;
             var copy = new byte[e.BytesRecorded];
             Buffer.BlockCopy(e.Buffer, 0, copy, 0, e.BytesRecorded);
             ChunkReady?.Invoke(copy);

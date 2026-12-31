@@ -38,7 +38,11 @@ public partial class MainWindow : Window
     private readonly PushToTalkRecorder _ptt = new();
     private readonly CallMicStreamer _callMic = new();
     private readonly CallAudioPlayer _callPlayer = new();
+    private readonly GlobalPushToTalkHotkey _globalPtt = new();
     private bool _callActive;
+    /// <summary>Hold-to-talk via global hotkey (streaming Call path).</summary>
+    private bool _hotkeyPttHeld;
+    private bool _sheSpeaking;
     /// <summary>Voice-path timing: STT final → LLM done → first TTS byte.</summary>
     private DateTimeOffset? _voiceSttFinalAt;
     private DateTimeOffset? _voiceLlmDoneAt;
@@ -144,6 +148,7 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             WirePushToTalk();
+            WireGlobalPushToTalkHotkey();
             await RefreshVoiceStatusAsync();
         };
 
@@ -184,6 +189,9 @@ public partial class MainWindow : Window
             _pollTimer.Stop();
             _desktopViewTimer.Stop();
             _browserViewTimer.Stop();
+            try { _globalPtt.Dispose(); } catch { /* ignore */ }
+            try { _callMic.Dispose(); } catch { /* ignore */ }
+            try { _callPlayer.Dispose(); } catch { /* ignore */ }
             CloseHerScreenOverlay();
             DisposeGlassShell();
             await _ws.DisposeAsync();

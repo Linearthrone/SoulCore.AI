@@ -124,6 +124,10 @@ public static class SoulCoreFrameTypes
     public const string VoiceCallAudio = "voice.call.audio";
     /// <summary>Client → Host: end Call session.</summary>
     public const string VoiceCallEnd = "voice.call.end";
+    /// <summary>Client → Host: push-to-talk release — flush the accumulated utterance.</summary>
+    public const string VoiceCallFlush = "voice.call.flush";
+    /// <summary>Client → Host: barge-in — cancel in-flight reply / Call TTS.</summary>
+    public const string VoiceCallBargeIn = "voice.call.barge_in";
     /// <summary>Host → client: partial/final user transcript during Call.</summary>
     public const string VoiceTranscript = "voice.transcript";
     /// <summary>Host → client: she is speaking (sphere pulse).</summary>

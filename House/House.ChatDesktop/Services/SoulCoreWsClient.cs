@@ -194,6 +194,18 @@ public sealed class SoulCoreWsClient : IAsyncDisposable
             "voice.call.end",
             cancellationToken);
 
+    public Task<bool> SendVoiceCallFlushAsync(CancellationToken cancellationToken = default) =>
+        SendFrameAsync(
+            SoulCoreFrame.Create(SoulCoreFrameTypes.VoiceCallFlush, new { }),
+            "voice.call.flush",
+            cancellationToken);
+
+    public Task<bool> SendVoiceCallBargeInAsync(CancellationToken cancellationToken = default) =>
+        SendFrameAsync(
+            SoulCoreFrame.Create(SoulCoreFrameTypes.VoiceCallBargeIn, new { }),
+            "voice.call.barge_in",
+            cancellationToken);
+
     private async Task<bool> SendFrameAsync(
         SoulCoreFrame frame,
         string typeLabel,

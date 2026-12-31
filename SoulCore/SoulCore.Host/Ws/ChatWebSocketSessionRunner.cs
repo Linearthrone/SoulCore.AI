@@ -142,6 +142,16 @@ public sealed class ChatWebSocketSessionRunner
                     .ConfigureAwait(false);
                 break;
 
+            case SoulCoreFrameTypes.VoiceCallFlush:
+                await _voiceCall.HandleFlushAsync(socket, frame, connectionSessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
+
+            case SoulCoreFrameTypes.VoiceCallBargeIn:
+                await _voiceCall.HandleBargeInAsync(socket, frame, connectionSessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
+
             default:
                 await WsFrameSender.SendFrameAsync(
                     socket,
