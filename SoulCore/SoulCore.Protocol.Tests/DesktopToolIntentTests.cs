@@ -38,6 +38,32 @@ public class DesktopToolIntentTests
     }
 
     [Theory]
+    [InlineData("please do the classwork, the VM is open and the lesson is started")]
+    [InlineData("the lesson is started")]
+    [InlineData("the VM is open")]
+    [InlineData("do the lesson")]
+    [InlineData("classwork please")]
+    [InlineData("continue the BE103 SQL lesson")]
+    public void TryMatch_NativeBackend_LessonWorkForcesScreenshot(string text)
+    {
+        Assert.True(DesktopToolIntent.TryMatch(text, "native", out var match));
+        Assert.Equal("desktop_screenshot", match.ToolName);
+        Assert.Equal(DesktopToolIntent.Kind.Screenshot, match.Intent);
+    }
+
+    [Theory]
+    [InlineData("BE103 is finished")]
+    [InlineData("leave maestro alone until the next course")]
+    [InlineData("don't open maestro")]
+    [InlineData("the course is finished")]
+    [InlineData("there is no coursework to be done today")]
+    public void TryMatch_NativeBackend_CourseClosedDoesNotForceScreenshot(string text)
+    {
+        Assert.False(DesktopToolIntent.TryMatch(text, "native", out var match)
+                     && match.ToolName == "desktop_screenshot");
+    }
+
+    [Theory]
     [InlineData("click the login button", "desktop_screenshot")]
     [InlineData("sign in on the page", "desktop_screenshot")]
     [InlineData("click (488, 559)", "desktop_screenshot")]
@@ -160,6 +186,10 @@ public class DesktopToolIntentTests
         Assert.Contains("When Kayleigh gives click", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains("browser_click_text-only limitation", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains("Do not wait for a second permission", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains("do not ask her to name the first exercise", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains("Current classwork is BE103, databases", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains("BE102 is a finished earlier class, not the current course", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
+        Assert.Contains("desktop_screenshot first", ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains(ComputerUseGuidance.ViewportRule, ComputerUseGuidance.VmBlock, StringComparison.Ordinal);
         Assert.Contains("not the whole page", ComputerUseGuidance.Block, StringComparison.Ordinal);
     }

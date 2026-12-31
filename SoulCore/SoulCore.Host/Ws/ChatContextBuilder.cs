@@ -34,6 +34,12 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     /// <summary>How many recent non-quarantined episodic memories to fold into the preamble.</summary>
     public const int ContextMemoryRecallLimit = 5;
 
+    /// <summary>How far back a classwork turn scans episodic rows for the last lesson.</summary>
+    public const int LessonMemoryLookbackLimit = 80;
+
+    /// <summary>How many last-lesson episodic rows to keep on a classwork turn.</summary>
+    public const int LessonMemoryKeepLimit = 3;
+
     private readonly IMemoryStore _memory;
     private readonly IEmbeddingClient _embeddings;
     private readonly ICharter _charter;
@@ -92,6 +98,12 @@ public sealed class ChatContextBuilder : IChatContextBuilder
 
         var datedMemories = MemoryTape.StripUntrusted(
             await memoriesTask.ConfigureAwait(false));
+        if (WorkContinuation.IsLessonWork(userText))
+        {
+            datedMemories = await MergeLastLessonMemoriesAsync(datedMemories, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         var recentMemories = MemoryTape.ProjectContent(datedMemories);
         var (floors, compass, identityAnchors) = await charterTask.ConfigureAwait(false);
         var (emotionPreamble, emotionLabel) = await emotionTask.ConfigureAwait(false);
@@ -143,6 +155,18 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             growthTraits,
             daybookLines,
             focusBlock: focusBlock);
+
+        if (WorkContinuation.IsLessonWork(userText))
+        {
+            var lessonLines = new List<WakeContinuity.ExchangeLine>(datedMemories.Count);
+            foreach (var row in datedMemories)
+                lessonLines.Add(new WakeContinuity.ExchangeLine("assistant", row.Content, row.OccurredAt));
+            var lastLesson = WakeContinuity.BuildLastLessonBlock(
+                lessonLines,
+                WorkContinuation.LooksLikeCurrentLessonThread);
+            if (lastLesson.Length > 0)
+                preamble = lastLesson + preamble;
+        }
 
         if (useToolLoop)
         {
@@ -505,6 +529,53 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         return await _memory
             .RecallRecentDatedAsync(ContextMemoryRecallLimit, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Classwork turns keep the last BE103 / SQL lesson episodes even when the
+    /// newest five residues are mail or proactive chat.
+    /// </summary>
+    private async Task<IReadOnlyList<MemoryRecallLine>> MergeLastLessonMemoriesAsync(
+        IReadOnlyList<MemoryRecallLine> current,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var window = await _memory
+                .RecallRecentDatedAsync(LessonMemoryLookbackLimit, cancellationToken)
+                .ConfigureAwait(false);
+            if (window.Count == 0)
+                return current;
+
+            var merged = new List<MemoryRecallLine>(current.Count + LessonMemoryKeepLimit);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in current)
+            {
+                if (string.IsNullOrWhiteSpace(row.Content) || !seen.Add(row.Content))
+                    continue;
+                merged.Add(row);
+            }
+
+            var kept = 0;
+            foreach (var row in window)
+            {
+                if (kept >= LessonMemoryKeepLimit)
+                    break;
+                if (!WorkContinuation.LooksLikeCurrentLessonThread(row.Content))
+                    continue;
+                if (string.IsNullOrWhiteSpace(row.Content) || !seen.Add(row.Content))
+                    continue;
+                merged.Add(row);
+                kept++;
+            }
+
+            return merged;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Last-lesson episodic merge failed; chat continues with the usual recall");
+            return current;
+        }
     }
 
     /// <summary>

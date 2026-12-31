@@ -51,6 +51,44 @@ public class OllamaVisionWireTests
         Assert.Single(userVision.Images!);
     }
 
+    [Fact]
+    public async Task EmptySidecarContent_KeepsAttachedImage_AndDoesNotInventDescription()
+    {
+        var png = MakePng(32, 24);
+        var handler = new VisionScriptedHandler(new[]
+        {
+            OpenAiForceScreenshot(),
+            ChatDone()
+        });
+        var registry = new ScriptedRegistry(
+            ("desktop_screenshot", _ => new ToolResult(
+                true,
+                "captured 1280x800",
+                new { bytes = png, format = "png" })));
+        var client = MakeClient(handler, registry, new EmptyVisionDescribeClient());
+
+        await client.CompleteWithToolsAsync(
+            new List<ChatMessage> { new() { Role = "user", Content = "take a screenshot" } },
+            new[] { ScreenshotToolDef() },
+            registry,
+            loopOptions: new ToolLoopOptions { ForceToolName = "desktop_screenshot" });
+
+        Assert.True(handler.CallCount >= 2);
+        var followUp = handler.CapturedRequests[1];
+        var userVision = followUp.Messages.LastOrDefault(m =>
+            m.Role == "user" && (m.Content ?? "").Contains("[Vision]", StringComparison.Ordinal));
+        Assert.NotNull(userVision);
+        Assert.NotNull(userVision!.Images);
+        Assert.Single(userVision.Images!);
+        Assert.Contains("Sidecar returned no description", userVision.Content, StringComparison.Ordinal);
+        Assert.Contains("JPEG is attached", userVision.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "[Vision sidecar — authoritative UI read",
+            userVision.Content,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("blank, corrupted, or unreadable", userVision.Content, StringComparison.Ordinal);
+    }
+
     private static byte[] MakePng(int width, int height)
     {
         using var img = new Image<Rgba32>(width, height);
@@ -59,7 +97,10 @@ public class OllamaVisionWireTests
         return ms.ToArray();
     }
 
-    private static OllamaInferenceClient MakeClient(HttpMessageHandler handler, IToolRegistry registry)
+    private static OllamaInferenceClient MakeClient(
+        HttpMessageHandler handler,
+        IToolRegistry registry,
+        IVisionDescribeClient? vision = null)
     {
         var http = new HttpClient(handler) { BaseAddress = new Uri("http://127.0.0.1:11434/") };
         return new OllamaInferenceClient(
@@ -73,7 +114,19 @@ public class OllamaVisionWireTests
                 ThinkEnabled = false
             }),
             new LoggerFactory().CreateLogger<OllamaInferenceClient>(),
-            registry);
+            registry,
+            vision: vision);
+    }
+
+    private sealed class EmptyVisionDescribeClient : IVisionDescribeClient
+    {
+        public bool IsConfigured => true;
+
+        public Task<string?> DescribeScreenshotAsync(
+            string toolName,
+            IReadOnlyList<string> base64Images,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
     }
 
     private static ToolDefinition ScreenshotToolDef() => new(

@@ -954,7 +954,11 @@ public sealed class OllamaInferenceClient : IInferenceClient
                     noted.VisionWidth,
                     noted.VisionHeight);
             }
-            var followUp = BuildVisionUserFollowUp(name, result.Content, sidecar, scaleHint);
+            // Empty sidecar content is not a blank screen: keep the JPEG attached
+            // and do not invent a sidecar description.
+            var sidecarEmpty = _vision.IsConfigured && string.IsNullOrWhiteSpace(sidecar);
+            var followUp = BuildVisionUserFollowUp(
+                name, result.Content, sidecar, scaleHint, sidecarEmpty);
             ollamaMessages.Add(new OllamaChatMessage
             {
                 Role = "user",
@@ -966,7 +970,7 @@ public sealed class OllamaInferenceClient : IInferenceClient
             return;
         }
 
-        if (IsVisionTool(name))
+        if (ToolImagePayload.IsVisionCaptureTool(name))
         {
             _logger.LogWarning(
                 "Ollama vision: tool={Tool} returned no attachable image (missing bytes or over size cap after compress)",
@@ -993,15 +997,12 @@ public sealed class OllamaInferenceClient : IInferenceClient
         }
     }
 
-    private static bool IsVisionTool(string name) =>
-        string.Equals(name, "desktop_screenshot", StringComparison.Ordinal)
-        || string.Equals(name, "browser_capture_tab", StringComparison.Ordinal);
-
     private static string BuildVisionUserFollowUp(
         string tool,
         string? content,
         string? sidecarDescription = null,
-        string? clickScaleHint = null)
+        string? clickScaleHint = null,
+        bool sidecarEmpty = false)
     {
         var hint =
             "[Vision] A JPEG from " + tool + " of the Ubuntu VM framebuffer is attached. " +
@@ -1016,6 +1017,12 @@ public sealed class OllamaInferenceClient : IInferenceClient
             hint +=
                 "\n\n[Vision sidecar — authoritative UI read; trust this over a blank/corrupted local view]\n"
                 + sidecarDescription.Trim();
+        }
+        else if (sidecarEmpty)
+        {
+            hint +=
+                "\n\n[Vision] Sidecar returned no description. The screenshot succeeded and the JPEG is attached. " +
+                "Use the attached pixels. Do not treat a missing sidecar description as a blank or unreadable screen.";
         }
 
         if (string.IsNullOrWhiteSpace(content))

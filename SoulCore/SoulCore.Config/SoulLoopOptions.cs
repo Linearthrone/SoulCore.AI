@@ -29,16 +29,21 @@ public sealed class SoulLoopOptions
     public int ReflectionIntervalTicks { get; set; } = 5;
 
     /// <summary>
-    /// When true, emit an unsolicited <c>chat.done</c> to companion WS clients on a throttle
-    /// (see <see cref="ProactiveChatIntervalTicks"/>). Defaults <c>false</c>: phrase-bank
-    /// pings are not real model speech and spam the transcript / phone. Re-enable only when
-    /// proactive text is model-authored, not scaffold category lines.
+    /// When true, SoulLoop may emit an unsolicited model-authored Presence
+    /// <c>chat.done</c> after the quiet window. Defaults <c>false</c> in code.
+    /// Phrase-bank pings stay blocked even when this is true.
     /// </summary>
     public bool ProactiveChatEnabled { get; set; } = false;
 
     /// <summary>
-    /// Push a proactive chat message every Nth tick when <see cref="ProactiveChatEnabled"/>.
-    /// Default 0 (off). Historical scaffold used 5 (~5 min at 60s ticks).
+    /// Consider a proactive Presence reach every Nth tick when <see cref="ProactiveChatEnabled"/>.
+    /// 0 means quiet-window only (no longer "never"). Host config uses 5 (~5 min at 60s ticks).
     /// </summary>
     public int ProactiveChatIntervalTicks { get; set; } = 0;
+
+    /// <summary>
+    /// Skip a proactive push when a desk user/assistant turn, or a prior proactive
+    /// Presence line, landed inside this many seconds. Default 180 (3 minutes).
+    /// </summary>
+    public int ProactiveChatQuietWindowSeconds { get; set; } = 180;
 }

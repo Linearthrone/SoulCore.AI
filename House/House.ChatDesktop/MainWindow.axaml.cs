@@ -115,6 +115,7 @@ public partial class MainWindow : Window
         InitPresenceUpdates();
         InitStackSettingsUi();
         InitGlassShell();
+        ApplyBondStatusLight();
 
         _okBrush = Res("OkBrush");
         _warnBrush = Res("WarnBrush");
@@ -328,6 +329,11 @@ public partial class MainWindow : Window
 
         if (IdentityGrowthLedgerText is not null)
             IdentityGrowthLedgerText.Text = IdentityAnchorsFormatter.FormatGrowthLedgerBlock(identity);
+
+        if (_screen == Screen.Bond)
+            MarkBondLedgerSeen();
+        else
+            ApplyBondStatusLight();
 
         if (IdentityStatsText is not null)
         {

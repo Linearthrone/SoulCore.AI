@@ -16,18 +16,21 @@ public sealed class CompanionOutboundMessenger : ICompanionOutboundMessenger
     private readonly PresenceWsHub _hub;
     private readonly IMemoryStore _memory;
     private readonly CompanionOptions _options;
+    private readonly IChatTranscriptStore? _transcript;
     private readonly ILogger<CompanionOutboundMessenger> _logger;
 
     public CompanionOutboundMessenger(
         PresenceWsHub hub,
         IMemoryStore memory,
         IOptions<CompanionOptions> options,
-        ILogger<CompanionOutboundMessenger> logger)
+        ILogger<CompanionOutboundMessenger> logger,
+        IChatTranscriptStore? transcript = null)
     {
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _transcript = transcript;
     }
 
     public async Task<CompanionOutboundResult> PushAsync(
@@ -43,6 +46,9 @@ public sealed class CompanionOutboundMessenger : ICompanionOutboundMessenger
 
         if (IsAutomatedProactiveLine(body))
             return new CompanionOutboundResult(false, "", _options.DefaultContactId, mediaId, "automated phrase-bank line blocked");
+
+        if (ContainsScaffoldLeak(body))
+            return new CompanionOutboundResult(false, "", _options.DefaultContactId, mediaId, "scaffold leak blocked");
 
         var contact = string.IsNullOrWhiteSpace(contactId)
             ? _options.DefaultContactId
@@ -100,6 +106,27 @@ public sealed class CompanionOutboundMessenger : ICompanionOutboundMessenger
         catch (Exception ex)
         {
             _logger.LogDebug(ex, "Companion outbound episodic write failed (push already sent)");
+        }
+
+        if (_transcript is not null)
+        {
+            try
+            {
+                await _transcript
+                    .AppendAsync(
+                        PresenceConversation.Id,
+                        "assistant",
+                        body,
+                        channel: "proactive",
+                        frameId: frameId,
+                        mediaId: hasMedia ? mediaId : null,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Companion outbound transcript write failed (push already sent)");
+            }
         }
 
         _logger.LogInformation(

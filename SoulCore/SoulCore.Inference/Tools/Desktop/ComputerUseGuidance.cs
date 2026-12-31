@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using SoulCore.Inference.Presence;
 
 namespace SoulCore.Inference.Tools.Desktop;
 
@@ -101,6 +102,13 @@ public static class ComputerUseGuidance
         "Re-read the file before you edit it.\n" +
         "Edit the guest project files the assignment names. " +
         "Do not wait for a second permission when the assignment already says to do the lesson.\n" +
+        "Current classwork is BE103, databases, and the open Maestro lesson, unless Kayleigh says that course is finished. " +
+        "BE102 is a finished earlier class, not the current course. " +
+        "When Kayleigh says classwork or a lesson is started, the VM is open, or asks you to do the lesson: " +
+        "desktop_screenshot first, then continue the exercise visible on that frame. " +
+        "Do not treat an open lesson as empty, and do not ask her to name the first exercise when the screenshot or recent lesson history already shows it. " +
+        "Keep going until the visible exercise is attempted or a real tool error is reported. " +
+        "After a stall, the next work turn looks again with tools.\n" +
         "4) Always desktop_screenshot (or browser_snapshot) before claiming you can see the page. " +
         "list_desktop_windows is titles/bounds only — not vision. Kayleigh can also watch the live Her screen embed.\n" +
         "5) desktop_click at coordinates from THAT screenshot (guest 0,0). Never use Windows-monitor coords. " +
@@ -357,6 +365,21 @@ public static class DesktopToolIntent
 
         // Her-screen coordinate paste — always capture first, then desktop_click.
         if (GuestCoordClick.IsMatch(text))
+        {
+            match = new Match(Kind.Screenshot, "desktop_screenshot");
+            return true;
+        }
+
+        // Classwork / lesson / VM-open: VM-primary desk looks at the guest.
+        // Playwright override still screenshots when the ask is the guest lesson.
+        // Course-closed lines are not lesson work, so they do not force a screenshot.
+        if (WorkContinuation.IsLessonWork(text)
+            && (!preferPlaywright || WantsGuestBrowser.IsMatch(text)
+                || text.Contains("maestro", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("classwork", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("lesson", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("vm", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("ksdevice", StringComparison.OrdinalIgnoreCase)))
         {
             match = new Match(Kind.Screenshot, "desktop_screenshot");
             return true;

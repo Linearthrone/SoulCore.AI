@@ -15,8 +15,9 @@ public sealed class LocalUiSettings
     /// <summary>
     /// PROP-22: bump when the saved shell geometry means something different.
     /// Files written by the wide (pre-glass) layout are reset on load.
+    /// Version 3 drops a FitToWorkingArea shrink that persisted 407×882 on a 1380 px work area.
     /// </summary>
-    public const int CurrentLayoutVersion = 2;
+    public const int CurrentLayoutVersion = 3;
 
     /// <summary>PROP-22.4: Galaxy S26 Ultra slab, 19.5:9 portrait.</summary>
     public const double DefaultWindowWidth = 460;
@@ -93,6 +94,12 @@ public sealed class LocalUiSettings
     /// </summary>
     public string? LastPresenceSeenAtUtc { get; set; }
 
+    /// <summary>
+    /// TASK-20261220-235: latest growth ledger id the operator has opened V/Bond for.
+    /// 0 means none recorded yet.
+    /// </summary>
+    public long LastSeenGrowthLedgerId { get; set; }
+
     public static string StorePath =>
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -116,8 +123,14 @@ public sealed class LocalUiSettings
                 return new LocalUiSettings();
             }
 
+            var previousVersion = loaded.LayoutVersion;
             loaded.MigrateLegacyLayout();
             loaded.Normalize();
+            if (previousVersion < CurrentLayoutVersion)
+            {
+                try { loaded.Save(); }
+                catch { /* Local prefs must never block startup. */ }
+            }
             return loaded;
         }
         catch
@@ -178,6 +191,9 @@ public sealed class LocalUiSettings
             SideColumnWidth = Clamp(side, MinSideColumnWidth, MaxSideColumnWidth);
         if (SightRowHeight is double sight)
             SightRowHeight = Clamp(sight, MinSightRowHeight, 800);
+
+        if (LastSeenGrowthLedgerId < 0)
+            LastSeenGrowthLedgerId = 0;
     }
 
     /// <summary>Any value other than <c>left</c> resolves to <c>right</c> (the default).</summary>

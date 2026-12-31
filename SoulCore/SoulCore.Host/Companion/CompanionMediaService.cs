@@ -38,6 +38,9 @@ public interface ICompanionMediaService
 /// <summary>Stores ComfyUI outputs under LocalAppData and optional chat push.</summary>
 public sealed class CompanionMediaService : ICompanionMediaService
 {
+    /// <summary>Companion inbound / desk-screenshot store cap (8 MiB).</summary>
+    public const int MaxInboundImageBytes = 8 * 1024 * 1024;
+
     private readonly ComfyUiClient _comfy;
     private readonly CompanionOptions _options;
     private readonly ICompanionOutboundMessenger _outbound;
@@ -150,7 +153,7 @@ public sealed class CompanionMediaService : ICompanionMediaService
     {
         if (bytes is null || bytes.Length == 0)
             throw new ArgumentException("image bytes required", nameof(bytes));
-        if (bytes.Length > 8 * 1024 * 1024)
+        if (bytes.Length > MaxInboundImageBytes)
             throw new ArgumentException("image too large (max 8 MiB)", nameof(bytes));
 
         var contact = string.IsNullOrWhiteSpace(contactId)

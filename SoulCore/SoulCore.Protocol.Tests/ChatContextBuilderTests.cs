@@ -259,6 +259,48 @@ public class ChatContextBuilderTests
     }
 
     [Fact]
+    public async Task BuildAsync_ClassworkAsk_SurfacesLastSqlLesson_DespiteMailResidue()
+    {
+        var memory = new StubMemoryStoreWindow(
+            new MemoryRecallLine("Kayleigh said: clean up my inbox. I replied: checking mail.", "2026-12-20T12:10:00.000Z"),
+            new MemoryRecallLine("Proactive: the kettle just clicked.", "2026-12-20T12:15:00.000Z"),
+            new MemoryRecallLine("Kayleigh said: hey. I replied: I'm here.", "2026-12-20T12:20:00.000Z"),
+            new MemoryRecallLine("Kayleigh said: still here. I replied: yes.", "2026-12-20T12:25:00.000Z"),
+            new MemoryRecallLine("Kayleigh said: you there? I replied: yes love.", "2026-12-20T12:28:00.000Z"),
+            new MemoryRecallLine(
+                "Kayleigh said: the next course is BE103, databases. I replied: Looking at the Maestro SQL lesson. The SELECT check is on screen.",
+                "2026-12-16T16:40:00.000Z"));
+        var builder = new ChatContextBuilder(
+            memory,
+            new NullEmbeddingClient(),
+            new StubCharter(),
+            new StubEmotionState(),
+            new ComputerControlGate(Options.Create(new ToolsOptions
+            {
+                BrowserBackend = "native",
+                DesktopTargetWindowTitle = "KsDevice"
+            })),
+            new LoggerFactory().CreateLogger<ChatContextBuilder>());
+
+        var ctx = await builder.BuildAsync(
+            "please do the classwork, the VM is open and the lesson is started",
+            useToolLoop: true,
+            desktopTargetWindowTitle: "KsDevice",
+            CancellationToken.None);
+
+        Assert.Contains("[Last lesson]", ctx.Preamble, StringComparison.Ordinal);
+        Assert.Contains("Maestro SQL lesson", ctx.Preamble, StringComparison.Ordinal);
+        Assert.Contains("BE103", ctx.Preamble, StringComparison.Ordinal);
+        Assert.Contains("Do not ask Kayleigh which lesson or what is first", ctx.Preamble, StringComparison.Ordinal);
+        Assert.Contains("Current classwork is BE103, databases", ctx.Preamble, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "BE102 and Maestro classwork are finished until Kayleigh says the next course is open",
+            ctx.Preamble,
+            StringComparison.Ordinal);
+        Assert.Contains("do not ask her to name the first exercise", ctx.Preamble, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task BuildAsync_ContinuesWhenCharterFails()
     {
         var builder = new ChatContextBuilder(
@@ -520,6 +562,30 @@ public class ChatContextBuilderTests
             Task.FromResult<IReadOnlyList<MemoryRecallLine>>(new[] { new MemoryRecallLine(_memory, _occurredAt) });
         public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(int limit, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<MemoryRecallLine>>(new[] { new MemoryRecallLine(_memory, _occurredAt) });
+    }
+
+    private sealed class StubMemoryStoreWindow : IMemoryStore
+    {
+        private readonly IReadOnlyList<MemoryRecallLine> _newestFirst;
+
+        public StubMemoryStoreWindow(params MemoryRecallLine[] newestFirst) => _newestFirst = newestFirst;
+
+        public bool IsDatabaseOpen => true;
+        public string DatabasePath => ":memory:";
+        public Task<long> WriteEpisodicAsync(string text, string sourceLabel, CancellationToken cancellationToken = default) =>
+            Task.FromResult(1L);
+        public Task StoreEmbeddingAsync(long episodicId, float[] vector, string model, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+        public Task<IReadOnlyList<(long Id, string Content)>> ListEpisodicsMissingEmbeddingsAsync(int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<(long, string)>>(Array.Empty<(long, string)>());
+        public Task<IReadOnlyList<string>> RecallSimilarAsync(float[] queryVector, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(_newestFirst.Take(limit).Select(m => m.Content).ToArray());
+        public Task<IReadOnlyList<string>> RecallRecentAsync(int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<string>>(_newestFirst.Take(limit).Select(m => m.Content).ToArray());
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallSimilarDatedAsync(float[] queryVector, int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<MemoryRecallLine>>(_newestFirst.Take(limit).ToArray());
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(int limit, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<MemoryRecallLine>>(_newestFirst.Take(limit).ToArray());
     }
 
     private sealed class StubSopStore : IVictoriaSopStore

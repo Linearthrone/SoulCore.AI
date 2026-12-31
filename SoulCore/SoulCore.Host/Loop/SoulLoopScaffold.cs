@@ -6,6 +6,7 @@ using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Safety;
 using SoulCore.Host.Companion;
+using SoulCore.Inference.Presence;
 using SoulCore.Memory;
 using SoulCore.Protocol;
 using System.Globalization;
@@ -22,6 +23,9 @@ public sealed class SoulLoopScaffold : ISoulLoop
     private readonly IEmotionState _emotion;
     private readonly IMemoryStore _memory;
     private readonly ICompanionOutboundMessenger? _outbound;
+    private readonly IProactiveChatComposer? _composer;
+    private readonly IChatTranscriptStore? _transcript;
+    private readonly IInferenceLease? _lease;
     private readonly PresenceWsHub _hub;
     private readonly SoulLoopOptions _options;
     private readonly DriftWatcher _driftWatcher;
@@ -38,7 +42,10 @@ public sealed class SoulLoopScaffold : ISoulLoop
         IOptions<SoulLoopOptions> options,
         DriftWatcher driftWatcher,
         ILogger<SoulLoopScaffold> logger,
-        ICompanionOutboundMessenger? outbound = null)
+        ICompanionOutboundMessenger? outbound = null,
+        IProactiveChatComposer? composer = null,
+        IChatTranscriptStore? transcript = null,
+        IInferenceLease? lease = null)
     {
         _emotion = emotion ?? throw new ArgumentNullException(nameof(emotion));
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
@@ -47,6 +54,9 @@ public sealed class SoulLoopScaffold : ISoulLoop
         _driftWatcher = driftWatcher ?? throw new ArgumentNullException(nameof(driftWatcher));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _outbound = outbound;
+        _composer = composer;
+        _transcript = transcript;
+        _lease = lease;
     }
 
     public bool IsEnabled => _options.Enabled;
@@ -210,18 +220,64 @@ public sealed class SoulLoopScaffold : ISoulLoop
         if (_outbound is null || !_options.ProactiveChatEnabled)
             return;
 
-        var pushEvery = _options.ProactiveChatIntervalTicks;
-        if (pushEvery <= 0 || tick % pushEvery != 0)
+        if (_composer is null)
+        {
+            _logger.LogDebug("SoulLoop proactive chat skipped (no model composer)");
+            return;
+        }
+
+        if (!ProactiveChatGate.IntervalAllows(tick, _options.ProactiveChatIntervalTicks))
             return;
 
-        // Skip quiet reflection-only ticks unless reconnect/engage-family.
-        if (category is SoulLoopWantProposal.CategoryReflect or SoulLoopWantProposal.CategorySettle
-            && tick % (pushEvery * 2) != 0)
+        if (_lease is { IsHeld: true })
+        {
+            _logger.LogDebug(
+                "SoulLoop proactive chat skipped (inference lease held by {Holder})",
+                _lease.Holder);
             return;
+        }
+
+        var quietWindow = ProactiveChatGate.ResolveQuietWindow(_options.ProactiveChatQuietWindowSeconds);
+        IReadOnlyList<ChatTranscriptMessage>? presenceTurns;
+        try
+        {
+            presenceTurns = await LoadPresenceTurnsAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "SoulLoop proactive Presence transcript read failed; skipping push");
+            return;
+        }
+
+        if (IsQuietWindowBusy(presenceTurns, quietWindow))
+        {
+            _logger.LogDebug(
+                "SoulLoop proactive chat skipped (quiet window {Seconds}s still active)",
+                (int)quietWindow.TotalSeconds);
+            return;
+        }
+
+        if (IsLessonOpen(presenceTurns))
+        {
+            _logger.LogDebug("SoulLoop proactive chat skipped (lesson still open)");
+            return;
+        }
+
+        string text;
+        try
+        {
+            text = await _composer
+                .ComposeAsync(category, label, want, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "SoulLoop proactive composer failed (loop continues)");
+            return;
+        }
 
         // Only model-authored proactive text belongs in chat. Phrase-bank / scaffold lines
         // are not Victoria speaking — skip them even if ProactiveChatEnabled was forced on.
-        var text = CompanionOutboundMessenger.ComposeProactiveText(category, label, want);
         if (string.IsNullOrWhiteSpace(text)
             || CompanionOutboundMessenger.ContainsScaffoldLeak(text)
             || CompanionOutboundMessenger.IsAutomatedProactiveLine(text))
@@ -253,6 +309,45 @@ public sealed class SoulLoopScaffold : ISoulLoop
         {
             _logger.LogDebug(ex, "SoulLoop proactive chat failed (loop continues)");
         }
+    }
+
+    /// <summary>Longer Presence lookback so later proactive nags do not hide an open lesson.</summary>
+    private const int PresenceLessonLookback = 80;
+
+    private async Task<IReadOnlyList<ChatTranscriptMessage>?> LoadPresenceTurnsAsync(
+        CancellationToken cancellationToken)
+    {
+        if (_transcript is null)
+            return null;
+
+        return await _transcript
+            .GetRecentAsync(PresenceConversation.Id, PresenceLessonLookback, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static bool IsQuietWindowBusy(
+        IReadOnlyList<ChatTranscriptMessage>? recent,
+        TimeSpan quietWindow)
+    {
+        if (recent is null)
+            return false;
+
+        var now = DateTimeOffset.UtcNow;
+        if (ProactiveChatGate.HasRecentMatchingTurn(
+                recent, now, quietWindow, ProactiveChatGate.IsDeskConversationTurn))
+        {
+            return true;
+        }
+
+        return ProactiveChatGate.HasRecentMatchingTurn(
+            recent, now, quietWindow, ProactiveChatGate.IsProactiveTurn);
+    }
+
+    private static bool IsLessonOpen(IReadOnlyList<ChatTranscriptMessage>? recent)
+    {
+        if (recent is null)
+            return false;
+        return WorkContinuation.LooksLikeOpenLesson(recent.Select(r => r.Content));
     }
 
     /// <summary>

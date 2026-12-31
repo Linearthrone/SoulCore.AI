@@ -26,6 +26,7 @@ internal static class CompanionServiceCollectionExtensions
         services.AddSingleton<PresenceWsHub>();
         services.AddSingleton<IWsFrameAdapter>(sp => sp.GetRequiredService<PresenceWsHub>());
         services.AddSingleton<ICompanionOutboundMessenger, CompanionOutboundMessenger>();
+        services.AddSingleton<IProactiveChatComposer, ProactiveChatComposer>();
         services.AddSingleton<CompanionCallSessionStore>();
         services.AddSingleton(_ => new HttpClient { Timeout = TimeSpan.FromMinutes(5) });
         services.AddSingleton<ComfyUiClient>();

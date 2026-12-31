@@ -106,6 +106,8 @@ public class LocalUiSettingsLayoutTests
         Assert.Contains("x:Name=\"StatusOrbButton\"", axaml, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"VmDrawerTab\"", axaml, StringComparison.Ordinal);
         Assert.Contains("x:Name=\"TranscriptList\"", axaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"BondLight\"", axaml, StringComparison.Ordinal);
+        Assert.Contains("x:Name=\"VictoriaButton\"", axaml, StringComparison.Ordinal);
         Assert.DoesNotContain("HerScreenEastResizeGrip", axaml, StringComparison.Ordinal);
         Assert.DoesNotContain("ColumnDefinitions=\"*,6,520,10\"", axaml, StringComparison.Ordinal);
     }

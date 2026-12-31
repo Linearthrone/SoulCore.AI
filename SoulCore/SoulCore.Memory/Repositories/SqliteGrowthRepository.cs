@@ -10,6 +10,12 @@ public sealed class SqliteGrowthRepository : IGrowthStore
     /// <summary>Max gap (minutes) between chat turns that still counts as continuous contact.</summary>
     public const double ContactSessionGapMinutes = 20.0;
 
+    /// <summary>
+    /// Max seconds between a <c>[Proactive]</c> episodic write and the matching
+    /// <c>channel=proactive</c> chat row for the same Presence push.
+    /// </summary>
+    public const double ProactiveReachPairSeconds = 30.0;
+
     private readonly SqliteMemorySession _session;
 
     public SqliteGrowthRepository(SqliteMemorySession session) =>
@@ -475,6 +481,9 @@ public sealed class SqliteGrowthRepository : IGrowthStore
 
     private async Task<long> CountHerInitiatedReachesAsync(string start, string end, CancellationToken ct)
     {
+        // TASK-234 writes both a channel=proactive chat row and a [Proactive] episodic
+        // row for one push. Count the chat row, then add only episodic rows that have
+        // no matching chat row so historical August reaches still count.
         var fromChat = await CountScalarAsync(
             """
             SELECT COUNT(*) FROM chat_messages
@@ -484,15 +493,37 @@ public sealed class SqliteGrowthRepository : IGrowthStore
             """,
             ct, start, end).ConfigureAwait(false);
 
-        var fromEpi = await CountScalarAsync(
-            """
-            SELECT COUNT(*) FROM episodic_memories
-            WHERE content LIKE '[Proactive]%'
-              AND occurred_at >= $start AND occurred_at <= $end;
-            """,
-            ct, start, end).ConfigureAwait(false);
+        var fromUnmatchedEpi = await CountUnmatchedProactiveEpisodicAsync(start, end, ct)
+            .ConfigureAwait(false);
 
-        return fromChat + fromEpi;
+        return fromChat + fromUnmatchedEpi;
+    }
+
+    private async Task<long> CountUnmatchedProactiveEpisodicAsync(
+        string start,
+        string end,
+        CancellationToken ct)
+    {
+        await using var cmd = _session.Connection.CreateCommand();
+        cmd.CommandText =
+            """
+            SELECT COUNT(*) FROM episodic_memories e
+            WHERE e.content LIKE '[Proactive]%'
+              AND e.occurred_at >= $start AND e.occurred_at <= $end
+              AND NOT EXISTS (
+                  SELECT 1 FROM chat_messages c
+                  WHERE c.role = 'assistant'
+                    AND c.channel = 'proactive'
+                    AND c.occurred_at >= $start AND c.occurred_at <= $end
+                    AND abs((julianday(e.occurred_at) - julianday(c.occurred_at)) * 86400.0) <= $pair_seconds
+                    AND instr(e.content, substr(c.content, 1, 80)) > 0
+              );
+            """;
+        cmd.Parameters.AddWithValue("$start", start);
+        cmd.Parameters.AddWithValue("$end", end);
+        cmd.Parameters.AddWithValue("$pair_seconds", ProactiveReachPairSeconds);
+        var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+        return result is null or DBNull ? 0 : Convert.ToInt64(result, CultureInfo.InvariantCulture);
     }
 
     private async Task<long> CountScalarAsync(

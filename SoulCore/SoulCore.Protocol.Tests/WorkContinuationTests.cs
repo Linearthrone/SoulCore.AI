@@ -58,6 +58,79 @@ public class WorkContinuationTests
     }
 
     [Fact]
+    public void Be102_finished_is_not_the_current_course()
+    {
+        Assert.False(WorkContinuation.IsCourseClosed("BE102 is finished"));
+        Assert.False(WorkContinuation.IsCourseClosed(
+            "BE102 and Maestro classwork are finished until Kayleigh says the next course is open"));
+        Assert.False(WorkContinuation.IsLessonWork("BE102 is finished"));
+        Assert.True(WorkContinuation.IsPriorCourseOnly("BE102 is finished"));
+        Assert.False(WorkContinuation.LooksLikeCurrentLessonThread(
+            "BE102 and Maestro classwork are finished until Kayleigh says the next course is open"));
+        Assert.True(WorkContinuation.IsCourseClosed("BE103 is finished"));
+        Assert.True(WorkContinuation.IsCourseClosed("the course is finished"));
+        Assert.True(WorkContinuation.IsLessonWork("BE103 databases classwork"));
+        Assert.True(WorkContinuation.LooksLikeCurrentLessonThread(
+            "Looking at the Maestro SQL lesson. Next is the authors SELECT."));
+    }
+
+    [Theory]
+    [InlineData("please do the classwork, the VM is open and the lesson is started")]
+    [InlineData("the lesson is started")]
+    [InlineData("the VM is open")]
+    [InlineData("do the lesson")]
+    [InlineData("continue the BE103 SQL lesson")]
+    public void Lesson_work_asks_are_open_classwork(string text)
+    {
+        Assert.True(WorkContinuation.IsLessonWork(text));
+        Assert.False(WorkContinuation.IsCourseClosed(text));
+    }
+
+    [Fact]
+    public void Classwork_ask_with_zero_tools_keeps_going()
+    {
+        Assert.True(WorkContinuation.ShouldKeepGoing(
+            "please do the classwork, the VM is open",
+            "Which lesson should I start?",
+            usedWorkTools: false));
+        Assert.False(WorkContinuation.ShouldKeepGoing(
+            "the course is finished",
+            "Which lesson should I start?",
+            usedWorkTools: false));
+    }
+
+    [Fact]
+    public void Mail_cleanup_with_zero_tools_keeps_going()
+    {
+        Assert.True(WorkContinuation.IsMailCleanup("clean up my inbox"));
+        Assert.True(WorkContinuation.IsMailCleanup("empty the mail"));
+        Assert.True(WorkContinuation.ShouldKeepGoing(
+            "clean up my inbox",
+            "I didn't catch a clear reply just then. Say that again or tell me the next step.",
+            usedWorkTools: false));
+        Assert.True(WorkContinuation.ShouldKeepGoing(
+            "empty the mail",
+            "I didn't catch a clear reply just then. Say that again or tell me the next step.",
+            usedWorkTools: false));
+    }
+
+    [Fact]
+    public void Open_lesson_turns_stay_open_until_course_closed()
+    {
+        Assert.True(WorkContinuation.LooksLikeOpenLesson(new[]
+        {
+            "please do the classwork, the VM is open and the lesson is started",
+            "Looking at the Maestro SQL lesson."
+        }));
+        Assert.False(WorkContinuation.LooksLikeOpenLesson(new[]
+        {
+            "please do the classwork",
+            "the course is finished"
+        }));
+        Assert.True(WorkContinuation.IsLessonInstructionNag("Which lesson should I start? Name the first exercise."));
+    }
+
+    [Fact]
     public void Tool_cap_continues_and_hides_the_marker()
     {
         var marker = "[agent loop hit MaxToolIterations cap without a final text turn]";
