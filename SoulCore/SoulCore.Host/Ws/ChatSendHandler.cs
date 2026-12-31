@@ -333,6 +333,12 @@ public sealed class ChatSendHandler
         var stillOpen = _assigned?.RunningId is > 0
             && string.Equals(_assigned.Current?.Status, "in_progress", StringComparison.OrdinalIgnoreCase);
         var visible = WorkContinuation.VisibleText(reply, continuing: stillOpen);
+        var llmDoneAt = DateTimeOffset.UtcNow;
+        _logger.LogInformation(
+            "VoicePath timing: llm_done frame={FrameId} chars={Chars}",
+            frame.Id,
+            reply.Length);
+
         await SendReplyAsync(socket, frame.Id, visible, provider, usedStub, continuing: stillOpen, cancellationToken)
             .ConfigureAwait(false);
 
@@ -358,46 +364,82 @@ public sealed class ChatSendHandler
                 cancellationToken)
             .ConfigureAwait(false);
 
+        // Speak as soon as the reply text exists — do not wait on episodic/journal/embed.
+        var inCall = _voiceCall?.IsInCall(connectionSessionId) == true;
+        var speakTask = SpeakReplyEarlyAsync(
+            socket,
+            frame.Id,
+            chatText,
+            reply,
+            dispatchedToolNames,
+            inCall,
+            connectionSessionId,
+            llmDoneAt,
+            cancellationToken);
+
+        // Transcript ordering stays on the critical path so hydrate/backfill stays correct.
         await WriteTranscriptAfterChatAsync(historySessionId, chatText, reply, frame.Id, cancellationToken)
             .ConfigureAwait(false);
 
         if (!usedStub)
         {
-            await WriteEpisodicAfterChatAsync(modelUserText, reply, toolTrace, cancellationToken).ConfigureAwait(false);
-            if (_journal is not null)
+            var bookkeepingUser = modelUserText;
+            var bookkeepingReply = reply;
+            var bookkeepingTools = toolTrace;
+            var bookkeepingChat = chatText;
+            var bookkeepingDispatched = dispatchedToolNames;
+            var bookkeepingInCall = inCall;
+            _ = Task.Run(async () =>
             {
                 try
                 {
-                    await _journal.ConsiderExchangeAsync(modelUserText, reply, CancellationToken.None)
+                    await WriteEpisodicAfterChatAsync(
+                            bookkeepingUser,
+                            bookkeepingReply,
+                            bookkeepingTools,
+                            CancellationToken.None)
                         .ConfigureAwait(false);
+                    if (_journal is not null)
+                    {
+                        try
+                        {
+                            await _journal
+                                .ConsiderExchangeAsync(bookkeepingUser, bookkeepingReply, CancellationToken.None)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "Private journal pass failed (background)");
+                        }
+                    }
+
+                    // Call path already spoke via StreamReplyAsync — still apply emotion/loco here.
+                    // Desk path already ran full post-effects (including speak) on the early path.
+                    if (bookkeepingInCall)
+                    {
+                        await _postEffects.ApplyAsync(
+                                bookkeepingChat,
+                                bookkeepingReply,
+                                bookkeepingDispatched,
+                                CancellationToken.None,
+                                audibleSpeak: false)
+                            .ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogDebug(ex, "Private journal pass skipped");
+                    _logger.LogWarning(ex, "Post-chat bookkeeping failed (background)");
                 }
-            }
+            }, CancellationToken.None);
         }
 
-        var inCall = _voiceCall?.IsInCall(connectionSessionId) == true;
-        await _postEffects.ApplyAsync(
-                chatText,
-                reply,
-                dispatchedToolNames,
-                cancellationToken,
-                audibleSpeak: !inCall)
-            .ConfigureAwait(false);
-
-        if (inCall && _voiceCall is not null)
+        try
         {
-            try
-            {
-                await _voiceCall.StreamReplyAsync(socket, frame.Id, reply, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Call TTS stream failed");
-            }
+            await speakTask.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Early speak path failed");
         }
         }
         finally
@@ -509,6 +551,64 @@ public sealed class ChatSendHandler
     /// Best-effort — a transcript failure must never fail a chat turn the operator already has.
     /// </para>
     /// </remarks>
+    /// <summary>
+    /// Starts desk or Call TTS as soon as the reply text exists. Desk speak goes through
+    /// <see cref="ChatPostEffectsHandler"/> with audible speak only; Call uses the stream path.
+    /// Non-speak post-effects run later on the bookkeeping continuation.
+    /// </summary>
+    private async Task SpeakReplyEarlyAsync(
+        WebSocket socket,
+        string? correlationId,
+        string chatText,
+        string reply,
+        IReadOnlySet<string> dispatchedToolNames,
+        bool inCall,
+        Guid connectionSessionId,
+        DateTimeOffset llmDoneAt,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(reply))
+            return;
+
+        if (inCall && _voiceCall is not null)
+        {
+            try
+            {
+                _logger.LogInformation(
+                    "VoicePath timing: tts_start mode=call frame={FrameId} since_llm_ms={Ms}",
+                    correlationId,
+                    (DateTimeOffset.UtcNow - llmDoneAt).TotalMilliseconds);
+                await _voiceCall.StreamReplyAsync(socket, correlationId, reply, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Call TTS stream failed");
+            }
+
+            return;
+        }
+
+        try
+        {
+            _logger.LogInformation(
+                "VoicePath timing: tts_start mode=desk frame={FrameId} since_llm_ms={Ms}",
+                correlationId,
+                (DateTimeOffset.UtcNow - llmDoneAt).TotalMilliseconds);
+            await _postEffects.ApplyAsync(
+                    chatText,
+                    reply,
+                    dispatchedToolNames,
+                    cancellationToken,
+                    audibleSpeak: true)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Desk TTS / post-effects speak failed");
+        }
+    }
+
     private async Task WriteTranscriptAfterChatAsync(
         string conversationId,
         string userText,

@@ -39,6 +39,10 @@ public partial class MainWindow : Window
     private readonly CallMicStreamer _callMic = new();
     private readonly CallAudioPlayer _callPlayer = new();
     private bool _callActive;
+    /// <summary>Voice-path timing: STT final → LLM done → first TTS byte.</summary>
+    private DateTimeOffset? _voiceSttFinalAt;
+    private DateTimeOffset? _voiceLlmDoneAt;
+    private bool _voiceFirstTtsLogged;
 
     private bool _pttBusy;
     private bool _toolsAccessHydrating;

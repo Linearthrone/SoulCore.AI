@@ -1113,7 +1113,10 @@ public partial class MainWindow
                 if (string.Equals(inboundRole, "user", StringComparison.OrdinalIgnoreCase))
                     AppendInboundUser(frame);
                 else
+                {
+                    NoteVoiceLlmDone();
                     AppendOrUpdateAssistant(frame, finalize: true);
+                }
                 break;
             case SoulCoreFrameTypes.Error:
                 SetTyping(false);
@@ -1218,6 +1221,7 @@ public partial class MainWindow
             try
             {
                 var pcm = Convert.FromBase64String(b64);
+                NoteVoiceFirstTtsByte();
                 _callPlayer.EnsureFormat(rate);
                 _callPlayer.AddPcm(pcm);
                 CallSphere?.SetSpeaking(true, 0.7);
@@ -1241,8 +1245,54 @@ public partial class MainWindow
             CallTranscriptPreview.Text = text;
         if (final && _callActive)
         {
+            NoteVoiceSttFinal();
             // Final user utterance → chat.send so Victoria answers over Call TTS stream.
             _ = SendChatFromCallAsync(text);
+        }
+    }
+
+    private void NoteVoiceSttFinal()
+    {
+        _voiceSttFinalAt = DateTimeOffset.UtcNow;
+        _voiceLlmDoneAt = null;
+        _voiceFirstTtsLogged = false;
+        _performanceLog.Add("VoicePath · STT final");
+    }
+
+    private void NoteVoiceLlmDone()
+    {
+        if (_voiceSttFinalAt is null && !_callActive)
+            return;
+        _voiceLlmDoneAt = DateTimeOffset.UtcNow;
+        if (_voiceSttFinalAt is { } stt)
+        {
+            var ms = (_voiceLlmDoneAt.Value - stt).TotalMilliseconds;
+            _performanceLog.Add($"VoicePath · LLM done ({ms:0} ms since STT final)");
+        }
+        else
+        {
+            _performanceLog.Add("VoicePath · LLM done");
+        }
+    }
+
+    private void NoteVoiceFirstTtsByte()
+    {
+        if (_voiceFirstTtsLogged)
+            return;
+        _voiceFirstTtsLogged = true;
+        var now = DateTimeOffset.UtcNow;
+        if (_voiceLlmDoneAt is { } llm)
+        {
+            var sinceLlm = (now - llm).TotalMilliseconds;
+            var sinceStt = _voiceSttFinalAt is { } stt ? (now - stt).TotalMilliseconds : (double?)null;
+            _performanceLog.Add(
+                sinceStt is null
+                    ? $"VoicePath · first TTS byte ({sinceLlm:0} ms since LLM)"
+                    : $"VoicePath · first TTS byte ({sinceLlm:0} ms since LLM, {sinceStt:0} ms since STT)");
+        }
+        else
+        {
+            _performanceLog.Add("VoicePath · first TTS byte");
         }
     }
 
