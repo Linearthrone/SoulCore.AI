@@ -36,8 +36,9 @@ internal static class WebApplicationExtensions
             KeepAliveInterval = TimeSpan.FromSeconds(30)
         });
 
-        // GLS-1: no-op unless Companion:AllowedWebOrigins lists an origin.
-        app.UseCors(CompanionWebCors.PolicyName);
+        // GLS-1: endpoint-scoped CORS — only companion routes opt in via RequireCompanionCors.
+        // UseCors() with no default policy so journals / voice WAV / operator routes stay same-origin.
+        app.UseCors();
 
         var wsPath = string.IsNullOrWhiteSpace(chatWsOptions.Path) ? "/ws" : chatWsOptions.Path;
         if (!wsPath.StartsWith('/'))
@@ -75,7 +76,7 @@ internal static class WebApplicationExtensions
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var handler = context.RequestServices.GetRequiredService<ChatWebSocketHandler>();
             await handler.RunAsync(socket, context.RequestAborted);
-        });
+        }).RequireCompanionCors();
 
         app.MapCompanionApi();
         app.MapVoiceApi();
@@ -252,7 +253,7 @@ internal static class WebApplicationExtensions
                 // PROP-1.4: SMS gateway status — bool/length only (no MDNs/tokens).
                 sms = SmsHealthSnapshot.Build(smsOpts.Value)
             });
-        });
+        }).RequireCompanionCors();
 
         // Operator ledger (Presence). Victoria also has task_* tools including task_delete.
         app.MapGet("/tasks", async (IVictoriaTaskStore tasks, CancellationToken cancellationToken) =>

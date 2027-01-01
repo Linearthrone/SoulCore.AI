@@ -19,8 +19,10 @@
   `@evenrealities/even_hub_sdk`
 - Thin client over the same Host surfaces as Victoria Link: `/ws` for chat and
   `/api/stt` for push-to-talk audio; joins One Thread (`presence-local`)
-- Needs `Companion:AllowedWebOrigins` for CORS, and uses `?token=` on the `/ws`
-  upgrade because a browser cannot set headers on a WebSocket
+- Needs `Companion:AllowedWebOrigins` set to the exact WebView origin (CORS is
+  scoped to `/ws`, `/api/stt`, `/health`, `/api/voice/health`; `*` is rejected),
+  and uses `?token=` on the `/ws` upgrade because a browser cannot set headers
+  on a WebSocket
 - Not launched by ALLSTART; see `House/House.CompanionGlasses/README.md`
 
 ## SMS gateway (tablet)

@@ -70,8 +70,8 @@ display without putting them on.
 Two things on the Host side, both added with this app:
 
 1. **`Companion:AllowedWebOrigins`** — the app is a web page, so its `fetch` to
-   `/api/stt` is cross-origin and is blocked without CORS. Add the origin the
-   WebView loads from:
+   `/api/stt` is cross-origin and is blocked without CORS. Set the **exact**
+   origin the WebView loads from (wildcard `*` is rejected at Host startup):
 
    ```jsonc
    // SoulCore/SoulCore.Host/appsettings.json
@@ -79,14 +79,15 @@ Two things on the Host side, both added with this app:
    ```
 
    Use the dev-server origin (`http://<your-ip>:5173`) while developing, or the
-   packaged app's origin once it is installed from the Even Hub portal. `"*"` is
-   accepted and is defensible here — the Host is loopback-bound behind a tailnet
-   and every companion endpoint still checks the token — but prefer the exact
-   origin. Empty (the default) means no CORS headers at all.
+   packaged app's origin once it is installed from the Even Hub portal. Empty
+   (the default) means no CORS headers at all. CORS is scoped to the routes this
+   app uses — `/ws`, `/api/stt`, `/health`, `/api/voice/health` — not journals,
+   `/api/voice/last.wav`, or operator surfaces. `/api/stt` also requires the
+   companion token whenever `SOULCORE_COMPANION_API_TOKEN` is set.
 
 2. **`?token=` on `/ws`** — the browser WebSocket API cannot set headers, so the
    Host accepts the companion token as a query parameter on the `/ws` upgrade
-   only. HTTP endpoints are unchanged and stay header-only.
+   only. HTTP endpoints (including `/api/stt`) stay header-only.
 
 Also make sure `AllowedHosts` covers the MagicDNS name you connect to, or
 Kestrel answers `400 Invalid Hostname` — see the Tailscale runbook, §4.

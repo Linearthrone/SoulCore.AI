@@ -155,6 +155,14 @@ if (!wsPath.StartsWith('/'))
     wsPath = "/" + wsPath;
 
 var logger = app.Logger;
+if (CompanionWebCors.ConfiguredWildcard(companionOptions.AllowedWebOrigins))
+{
+    logger.LogWarning(
+        "Companion:AllowedWebOrigins contains '*', which is rejected. " +
+        "Set the exact Even Hub WebView origin instead. Companion CORS applies only to {Paths}.",
+        string.Join(", ", CompanionWebCors.CorsPaths));
+}
+
 logger.LogInformation(
     "SoulCore.Host listening on http://{Address}:{Port} (health: /health, ws: {WsPath}); memory={MemoryPath}; inference={Inference}; soulLoop={SoulLoop}; unreal={Unreal}",
     bindOptions.BindAddress,
