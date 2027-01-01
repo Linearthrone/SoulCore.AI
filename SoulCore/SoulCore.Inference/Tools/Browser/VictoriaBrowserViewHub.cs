@@ -22,6 +22,9 @@ public interface IVictoriaBrowserViewHub
     /// </summary>
     void RecordCursor(int x, int y, string state = "idle");
 
+    /// <summary>Hide soft cursor after a failsafe trip.</summary>
+    void ClearCursor(string? lastAction = null);
+
     VictoriaBrowserViewSnapshot GetSnapshot();
     bool TryGetImageBytes(out byte[]? bytes, out string contentType);
 }
@@ -105,6 +108,20 @@ public sealed class VictoriaBrowserViewHub : IVictoriaBrowserViewHub
             _cursorY = y;
             _cursorState = NormalizeCursorState(state);
             _cursorAt = DateTimeOffset.UtcNow;
+            _updated = _cursorAt;
+        }
+    }
+
+    public void ClearCursor(string? lastAction = null)
+    {
+        lock (_gate)
+        {
+            _cursorX = null;
+            _cursorY = null;
+            _cursorState = CursorIdle;
+            _cursorAt = DateTimeOffset.UtcNow;
+            if (!string.IsNullOrWhiteSpace(lastAction))
+                _lastAction = lastAction.Trim();
             _updated = _cursorAt;
         }
     }

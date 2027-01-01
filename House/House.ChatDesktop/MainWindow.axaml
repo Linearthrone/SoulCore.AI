@@ -63,18 +63,35 @@
           </Grid>
         </Border>
 
-        <!-- Update toast -->
-        <Border x:Name="UpdateToastBar" Grid.Row="1" IsVisible="False"
-                Classes="card" Padding="12,8" Margin="12,0,12,6">
-          <DockPanel>
-            <Button DockPanel.Dock="Right" Classes="ghost" Content="Dismiss" Margin="8,0,0,0"
-                    Click="UpdateToastDismiss_Click"/>
-            <Button x:Name="UpdateToastActionButton" DockPanel.Dock="Right" Classes="primary"
-                    Content="Update" Margin="8,0,0,0" Click="UpdateApply_Click"/>
-            <TextBlock x:Name="UpdateToastText" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12"
-                       Text="Update available"/>
-          </DockPanel>
-        </Border>
+        <!-- Update toast / failsafe banner share row 1 -->
+        <StackPanel Grid.Row="1" Spacing="4">
+          <Border x:Name="UpdateToastBar" IsVisible="False"
+                  Classes="card" Padding="12,8" Margin="12,0,12,0">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Classes="ghost" Content="Dismiss" Margin="8,0,0,0"
+                      Click="UpdateToastDismiss_Click"/>
+              <Button x:Name="UpdateToastActionButton" DockPanel.Dock="Right" Classes="primary"
+                      Content="Update" Margin="8,0,0,0" Click="UpdateApply_Click"/>
+              <TextBlock x:Name="UpdateToastText" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12"
+                         Text="Update available"/>
+            </DockPanel>
+          </Border>
+          <Border x:Name="FailsafeBanner" IsVisible="False"
+                  Background="#3A1A1A" BorderBrush="#C45C5C" BorderThickness="1"
+                  CornerRadius="8" Padding="12,8" Margin="12,0,12,6">
+            <DockPanel>
+              <Button x:Name="FailsafeReenableButton" DockPanel.Dock="Right" Classes="primary"
+                      Content="Re-enable" Margin="8,0,0,0" Click="FailsafeReenable_Click"/>
+              <StackPanel Spacing="2">
+                <TextBlock Text="Failsafe tripped" FontWeight="SemiBold" FontSize="13"
+                           Foreground="#F2D6D6"/>
+                <TextBlock x:Name="FailsafeBannerDetail" FontSize="11" TextWrapping="Wrap"
+                           Foreground="#E8C0C0"
+                           Text="Computer control is off until you re-enable it."/>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </StackPanel>
 
         <!-- Main content host: one screen at a time. Overlays share the same cell. -->
         <Grid x:Name="ContentHost" Grid.Row="2" RowDefinitions="*,*,*" Margin="0,0,0,0" ClipToBounds="True">
@@ -358,6 +375,8 @@
                                 IsChecked="True" Click="ToolsAccessToggle_Click"/>
                       <CheckBox x:Name="ToolsAllowComputerControlCheck" Content="Allow computer control (click / type / key)"
                                 IsChecked="True" FontWeight="SemiBold" Click="ToolsAccessToggle_Click"/>
+                      <TextBlock x:Name="FailsafeHotkeySettingsText" Classes="muted" FontSize="11"
+                                 Text="Failsafe: Ctrl+Alt+Pause · corner kill 600 ms"/>
                       <CheckBox x:Name="ToolsSoftCursorRestoreCheck" Content="Agent cursor — don't move my mouse"
                                 IsChecked="True" Click="ToolsAccessToggle_Click"/>
                       <CheckBox x:Name="ToolsVmEmbedPaneCheck" Content="Embed VirtualBox (KsDevice) in Her screen"

@@ -37,7 +37,7 @@ public sealed class DesktopTypeTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
 
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("text", out var t)

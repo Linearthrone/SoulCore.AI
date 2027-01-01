@@ -24,7 +24,10 @@ public partial class MainWindow : Window
     private readonly SoulCoreTaskClient _taskClient = new();
     private readonly SoulCoreWsClient _ws = new();
     private readonly SoulCoreToolsSettingsClient _toolsSettings = new();
+    private readonly SoulCoreFailsafeClient _failsafe = new();
     private readonly SoulCoreEmailSettingsClient _emailSettings = new();
+    private string _failsafeHotkeyLabel = "Ctrl+Alt+Pause";
+    private bool _failsafeTripped;
     private readonly SoulCoreIdentitySettingsClient _identitySettings = new();
     private readonly SoulCoreActivitiesClient _activities = new();
     private readonly SoulCoreDesktopViewClient _desktopView = new();

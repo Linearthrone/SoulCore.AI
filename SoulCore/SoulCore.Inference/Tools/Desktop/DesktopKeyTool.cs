@@ -41,7 +41,7 @@ public sealed class DesktopKeyTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
 
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("key", out var k)

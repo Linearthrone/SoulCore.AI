@@ -259,9 +259,11 @@ public partial class MainWindow
         var snap = await _toolsSettings.GetAsync().ConfigureAwait(true);
         if (!snap.Reachable) return;
 
+        // Never force control back on while the sticky failsafe is down.
+        var wantControl = !snap.FailsafeTripped;
         var needPatch = !snap.AllowDesktopCapture
                         || !snap.AllowBrowserCapture
-                        || !snap.AllowComputerControl
+                        || (wantControl && !snap.AllowComputerControl)
                         || !snap.SoftCursorRestore;
 
         if (needPatch)
@@ -269,12 +271,63 @@ public partial class MainWindow
             snap = await _toolsSettings.PatchAsync(
                 allowDesktopCapture: true,
                 allowBrowserCapture: true,
-                allowComputerControl: true,
+                allowComputerControl: wantControl ? true : null,
                 softCursorRestore: true).ConfigureAwait(true);
         }
 
         _toolsDefaultsApplied = snap.Reachable;
         ApplyToolsAccess(snap, saved: needPatch);
+        await RefreshFailsafeUiAsync().ConfigureAwait(true);
+    }
+
+    private async Task RefreshFailsafeUiAsync()
+    {
+        var status = await _failsafe.GetStatusAsync().ConfigureAwait(true);
+        ApplyFailsafeStatus(status);
+    }
+
+    private void ApplyFailsafeStatus(FailsafeStatusSnapshot status)
+    {
+        if (status.Reachable && !string.IsNullOrWhiteSpace(status.Hotkey))
+            _failsafeHotkeyLabel = status.Hotkey.Trim();
+
+        _failsafeTripped = status.Reachable && status.Tripped;
+        if (FailsafeBanner is not null)
+            FailsafeBanner.IsVisible = _failsafeTripped;
+
+        if (FailsafeBannerDetail is not null)
+        {
+            var reason = string.IsNullOrWhiteSpace(status.Reason) ? "failsafe" : status.Reason.Trim();
+            FailsafeBannerDetail.Text = _failsafeTripped
+                ? $"Computer control is off ({reason}). Chord {_failsafeHotkeyLabel}; corner kill {(status.CornerKillEnabled ? status.CornerDwellMs + " ms" : "off")}."
+                : "Computer control is off until you re-enable it.";
+        }
+
+        if (FailsafeHotkeySettingsText is not null)
+        {
+            FailsafeHotkeySettingsText.Text =
+                $"Failsafe: {_failsafeHotkeyLabel} · corner kill {(status.CornerKillEnabled ? status.CornerDwellMs + " ms" : "off")}";
+        }
+    }
+
+    private async void FailsafeReenable_Click(object? sender, RoutedEventArgs e)
+    {
+        if (FailsafeReenableButton is not null)
+            FailsafeReenableButton.IsEnabled = false;
+        try
+        {
+            var status = await _failsafe.ResetAsync().ConfigureAwait(true);
+            ApplyFailsafeStatus(status);
+            AppendSystemNotice(status.Tripped
+                ? $"Failsafe still tripped ({status.Detail ?? status.Reason ?? "unknown"})"
+                : "Failsafe cleared — computer control re-enabled.");
+            await RefreshToolsAccessAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            if (FailsafeReenableButton is not null)
+                FailsafeReenableButton.IsEnabled = true;
+        }
     }
 
     private void ApplyServiceIndicators(SoulCoreHealthSnapshot? health = null, ToolsAccessSnapshot? tools = null)
@@ -1229,8 +1282,65 @@ public partial class MainWindow
             case SoulCoreFrameTypes.VoiceTranscript:
                 ApplyVoiceTranscript(frame);
                 break;
+            case SoulCoreFrameTypes.FailsafeEvent:
+                ApplyFailsafeEventFrame(frame);
+                break;
             default:
                 break;
+        }
+    }
+
+    private void ApplyFailsafeEventFrame(SoulCoreFrame frame)
+    {
+        var tripped = false;
+        if (frame.Payload is JsonElement el && el.ValueKind == JsonValueKind.Object)
+        {
+            if (el.TryGetProperty("tripped", out var t)
+                && (t.ValueKind == JsonValueKind.True || t.ValueKind == JsonValueKind.False))
+            {
+                tripped = t.GetBoolean();
+            }
+
+            string? reason = null;
+            if (el.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String)
+                reason = r.GetString();
+            if (el.TryGetProperty("hotkey", out var hk) && hk.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(hk.GetString()))
+            {
+                _failsafeHotkeyLabel = hk.GetString()!.Trim();
+            }
+
+            ApplyFailsafeStatus(new FailsafeStatusSnapshot
+            {
+                Reachable = true,
+                Tripped = tripped,
+                Reason = reason,
+                Hotkey = _failsafeHotkeyLabel,
+                CornerKillEnabled = true,
+                CornerDwellMs = 600,
+            });
+        }
+        else
+        {
+            ApplyFailsafeStatus(new FailsafeStatusSnapshot
+            {
+                Reachable = true,
+                Tripped = true,
+                Hotkey = _failsafeHotkeyLabel,
+            });
+        }
+
+        if (tripped)
+        {
+            try { _callPlayer.Stop(); } catch { /* ignore */ }
+            ApplyCallMicGate();
+            AppendSystemNotice($"Failsafe tripped — computer control disabled ({_failsafeHotkeyLabel}).");
+            _performanceLog.Add($"Failsafe tripped at {DateTimeOffset.Now:HH:mm:ss}");
+        }
+        else
+        {
+            AppendSystemNotice("Failsafe cleared — computer control may be re-enabled.");
+            _performanceLog.Add($"Failsafe reset at {DateTimeOffset.Now:HH:mm:ss}");
         }
     }
 

@@ -81,6 +81,8 @@ builder.Services.Configure<SafetyOptions>(
     builder.Configuration.GetSection(SafetyOptions.SectionName));
 builder.Services.Configure<ToolsOptions>(
     builder.Configuration.GetSection(ToolsOptions.SectionName));
+builder.Services.Configure<FailsafeOptions>(
+    builder.Configuration.GetSection(FailsafeOptions.SectionName));
 builder.Services.Configure<ShadowDeskOptions>(
     builder.Configuration.GetSection(ShadowDeskOptions.SectionName));
 builder.Services.PostConfigure<ShadowDeskOptions>(opts =>

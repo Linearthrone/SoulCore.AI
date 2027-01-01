@@ -29,7 +29,7 @@ public sealed class BrowserNavigateTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("url", out var urlProp)
             || urlProp.ValueKind != JsonValueKind.String
@@ -111,7 +111,7 @@ public sealed class BrowserClickTextTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("text", out var textProp)
             || textProp.ValueKind != JsonValueKind.String
@@ -154,7 +154,7 @@ public sealed class BrowserFillTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
         if (args.ValueKind != JsonValueKind.Object
             || !args.TryGetProperty("field", out var fieldProp)
             || fieldProp.ValueKind != JsonValueKind.String
@@ -200,7 +200,7 @@ public sealed class BrowserBackTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
         var result = await _bridge.BackAsync(ct).ConfigureAwait(false);
         return new ToolResult(result.Success, result.Content, result.Data);
     }

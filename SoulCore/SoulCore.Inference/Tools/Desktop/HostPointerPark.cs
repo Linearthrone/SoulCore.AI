@@ -10,6 +10,13 @@ namespace SoulCore.Inference.Tools.Desktop;
 /// </summary>
 public static class HostPointerPark
 {
+    private static int _activeCount;
+
+    /// <summary>
+    /// True while any park session is live — failsafe corner-kill must ignore these moves.
+    /// </summary>
+    public static bool IsActive => Volatile.Read(ref _activeCount) > 0;
+
     public readonly record struct Rect(int Left, int Top, int Right, int Bottom)
     {
         public bool Contains(int x, int y) =>
@@ -50,24 +57,37 @@ public static class HostPointerPark
         if (!GetCursorPos(out var saved))
             return Noop.Instance;
 
-        // Try several candidates — SetCursorPos clamps onto the virtual screen, so a
-        // point "outside" a fullscreen Presence can snap back onto the embed.
-        foreach (var (x, y) in EnumerateParkCandidates(excludes))
-        {
-            _ = SetCursorPos(x, y);
-            Thread.Sleep(20);
-            if (GetCursorPos(out var now) && !IsInsideAny(now.X, now.Y, excludes))
-            {
-                Thread.Sleep(SettleMs);
-                return new Restorer(saved.X, saved.Y);
-            }
-        }
+        Interlocked.Increment(ref _activeCount);
+        var armed = true;
 
-        // Last try: primary pick even if still inside (better than nothing).
-        var fallback = PickParkPoint(excludes);
-        _ = SetCursorPos(fallback.X, fallback.Y);
-        Thread.Sleep(SettleMs);
-        return new Restorer(saved.X, saved.Y);
+        try
+        {
+            // Try several candidates — SetCursorPos clamps onto the virtual screen, so a
+            // point "outside" a fullscreen Presence can snap back onto the embed.
+            foreach (var (x, y) in EnumerateParkCandidates(excludes))
+            {
+                _ = SetCursorPos(x, y);
+                Thread.Sleep(20);
+                if (GetCursorPos(out var now) && !IsInsideAny(now.X, now.Y, excludes))
+                {
+                    Thread.Sleep(SettleMs);
+                    armed = false;
+                    return new Restorer(saved.X, saved.Y);
+                }
+            }
+
+            // Last try: primary pick even if still inside (better than nothing).
+            var fallback = PickParkPoint(excludes);
+            _ = SetCursorPos(fallback.X, fallback.Y);
+            Thread.Sleep(SettleMs);
+            armed = false;
+            return new Restorer(saved.X, saved.Y);
+        }
+        finally
+        {
+            if (armed)
+                Interlocked.Decrement(ref _activeCount);
+        }
     }
 
     /// <summary>Legacy entry — same as <see cref="BeginAwayFromVm"/>.</summary>
@@ -171,9 +191,12 @@ public static class HostPointerPark
 
         public void Dispose()
         {
-            if (_done || !OperatingSystem.IsWindows())
+            if (_done)
                 return;
             _done = true;
+            Interlocked.Decrement(ref _activeCount);
+            if (!OperatingSystem.IsWindows())
+                return;
             _ = SetCursorPos(_x, _y);
         }
     }

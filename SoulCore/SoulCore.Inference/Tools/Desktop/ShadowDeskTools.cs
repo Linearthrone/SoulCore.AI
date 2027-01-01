@@ -30,7 +30,7 @@ public sealed class ShadowScreenshotTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         if (!_gate.AllowDesktopCapture)
             return DesktopToolGate.RefuseCapture();
         return await _client.ScreenshotAsync(_view, ct).ConfigureAwait(false);
@@ -61,7 +61,7 @@ public sealed class ShadowListWindowsTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         return _client.WindowsAsync(ct);
     }
 }
@@ -92,7 +92,7 @@ public sealed class ShadowFocusWindowTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         return _client.FocusAsync(ShadowDeskToolArgs.ReadString(args, "title"), ct);
     }
 }
@@ -121,7 +121,7 @@ public sealed class ShadowOpenEditorTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         return _client.OpenEditorAsync(ct);
     }
 }
@@ -152,7 +152,7 @@ public sealed class ShadowClickTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         if (!ShadowDeskToolArgs.TryPoint(args, "x", "y", out var x, out var y, out var error))
             return Task.FromResult(new ToolResult(false, error!, null));
         var button = ShadowDeskToolArgs.ReadString(args, "button") ?? "left";
@@ -187,7 +187,7 @@ public sealed class ShadowDragTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         if (!ShadowDeskToolArgs.TryPoint(args, "x1", "y1", out var x1, out var y1, out var error)
             || !ShadowDeskToolArgs.TryPoint(args, "x2", "y2", out var x2, out var y2, out error))
         {
@@ -225,7 +225,7 @@ public sealed class ShadowScrollTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         if (!ShadowDeskToolArgs.TryPoint(args, "x", "y", out var x, out var y, out var error))
             return Task.FromResult(new ToolResult(false, error!, null));
         var deltaY = ShadowDeskToolArgs.ReadInt(args, "deltaY") ?? 0;
@@ -260,7 +260,7 @@ public sealed class ShadowTypeTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         var text = ShadowDeskToolArgs.ReadString(args, "text");
         if (string.IsNullOrEmpty(text))
             return Task.FromResult(new ToolResult(false, "error: shadow_type requires 'text'.", null));
@@ -294,7 +294,7 @@ public sealed class ShadowKeyTool : ITool
     public Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return Task.FromResult(DesktopToolGate.RefuseControl());
+            return Task.FromResult(DesktopToolGate.RefuseControl(_gate));
         var key = ShadowDeskToolArgs.ReadString(args, "key");
         if (string.IsNullOrWhiteSpace(key))
             return Task.FromResult(new ToolResult(false, "error: shadow_key requires 'key'.", null));

@@ -30,7 +30,7 @@ public sealed class BrowserScrollTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
 
         var dx = 0;
         var dy = 0;

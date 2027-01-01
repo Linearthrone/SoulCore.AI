@@ -21,10 +21,12 @@ public sealed class ComputerControlGate : IComputerControlGate, IToolsAccessSett
     private int _allowGuestSudo;
     private int _softCursorRestore;
     private int _vmEmbedPane;
+    private readonly IFailsafeState? _failsafe;
 
-    public ComputerControlGate(IOptions<ToolsOptions> options)
+    public ComputerControlGate(IOptions<ToolsOptions> options, IFailsafeState? failsafe = null)
     {
         ArgumentNullException.ThrowIfNull(options);
+        _failsafe = failsafe;
         var opts = options.Value ?? new ToolsOptions();
         _allowDesktopCapture = opts.AllowDesktopCapture ? 1 : 0;
         _allowBrowserCapture = opts.AllowBrowserCapture ? 1 : 0;
@@ -50,13 +52,14 @@ public sealed class ComputerControlGate : IComputerControlGate, IToolsAccessSett
     }
 
     /// <summary>Test ctor — bypasses options binding.</summary>
-    public ComputerControlGate(bool allowDesktopCapture, bool allowComputerControl)
+    public ComputerControlGate(bool allowDesktopCapture, bool allowComputerControl, IFailsafeState? failsafe = null)
         : this(
             allowDesktopCapture,
             allowBrowserCapture: true,
             allowComputerControl,
             allowMt4Read: false,
-            allowMt4Trade: false)
+            allowMt4Trade: false,
+            failsafe: failsafe)
     {
     }
 
@@ -76,8 +79,10 @@ public sealed class ComputerControlGate : IComputerControlGate, IToolsAccessSett
         bool allowEmailSend = false,
         bool allowEmailDelete = false,
         bool vmEmbedPane = true,
-        bool allowGuestSudo = false)
+        bool allowGuestSudo = false,
+        IFailsafeState? failsafe = null)
     {
+        _failsafe = failsafe;
         _allowDesktopCapture = allowDesktopCapture ? 1 : 0;
         _allowBrowserCapture = allowBrowserCapture ? 1 : 0;
         _allowControl = allowComputerControl ? 1 : 0;
@@ -97,7 +102,8 @@ public sealed class ComputerControlGate : IComputerControlGate, IToolsAccessSett
 
     public bool AllowDesktopCapture => Read(ref _allowDesktopCapture);
     public bool AllowBrowserCapture => Read(ref _allowBrowserCapture);
-    public bool AllowComputerControl => Read(ref _allowControl);
+    public bool AllowComputerControl => Read(ref _allowControl) && !IsFailsafeTripped;
+    public bool IsFailsafeTripped => _failsafe?.IsTripped == true;
     public bool AllowMt4Read => Read(ref _allowMt4Read);
     public bool AllowMt4Trade => Read(ref _allowMt4Trade);
     public bool AllowEmailRead => Read(ref _allowEmailRead);
@@ -116,7 +122,14 @@ public sealed class ComputerControlGate : IComputerControlGate, IToolsAccessSett
 
     public void SetAllowDesktopCapture(bool enabled) => Write(ref _allowDesktopCapture, enabled);
     public void SetAllowBrowserCapture(bool enabled) => Write(ref _allowBrowserCapture, enabled);
-    public void SetAllowComputerControl(bool enabled) => Write(ref _allowControl, enabled);
+
+    public void SetAllowComputerControl(bool enabled)
+    {
+        // Model / settings cannot re-enable control while the sticky failsafe is down.
+        if (enabled && IsFailsafeTripped)
+            return;
+        Write(ref _allowControl, enabled);
+    }
     public void SetAllowMt4Read(bool enabled) => Write(ref _allowMt4Read, enabled);
     public void SetAllowMt4Trade(bool enabled) => Write(ref _allowMt4Trade, enabled);
     public void SetAllowEmailRead(bool enabled) => Write(ref _allowEmailRead, enabled);

@@ -19,6 +19,8 @@ public sealed class PlaywrightBrowserBridge : IBrowserBridge, IAsyncDisposable
     private readonly ILogger<PlaywrightBrowserBridge>? _log;
     private readonly IVictoriaBrowserViewHub? _view;
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _abortGate = new();
+    private CancellationTokenSource _opCts = new();
 
     private IPlaywright? _playwright;
     private IBrowserContext? _context;
@@ -36,6 +38,26 @@ public sealed class PlaywrightBrowserBridge : IBrowserBridge, IAsyncDisposable
     }
 
     public string BackendName => BackendId;
+
+    public void AbortInFlight()
+    {
+        lock (_abortGate)
+        {
+            try { _opCts.Cancel(); }
+            catch (ObjectDisposedException) { /* ignore */ }
+            _opCts.Dispose();
+            _opCts = new CancellationTokenSource();
+        }
+
+        try
+        {
+            _view?.ClearCursor("failsafe aborted playwright");
+        }
+        catch
+        {
+            // ignore
+        }
+    }
 
     public static string ResolveUserDataDir(ToolsOptions opts)
     {

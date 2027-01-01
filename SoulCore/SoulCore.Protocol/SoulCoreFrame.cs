@@ -134,4 +134,7 @@ public static class SoulCoreFrameTypes
     public const string VoiceSpeaking = "voice.speaking";
     /// <summary>Host → client: TTS audio chunk (base64 PCM).</summary>
     public const string VoiceAudio = "voice.audio";
+
+    /// <summary>Host → client: desktop-control failsafe tripped or reset.</summary>
+    public const string FailsafeEvent = "failsafe.event";
 }

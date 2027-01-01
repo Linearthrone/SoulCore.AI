@@ -45,6 +45,11 @@ public interface IBrowserBridge
 
     Task<BrowserBridgeResult> TabsAsync(CancellationToken ct = default) =>
         Task.FromResult(new BrowserBridgeResult(false, "browser_tabs is not supported on this backend", null));
+
+    /// <summary>Cancel in-flight Playwright/page work after a failsafe trip.</summary>
+    void AbortInFlight()
+    {
+    }
 }
 
 /// <summary>

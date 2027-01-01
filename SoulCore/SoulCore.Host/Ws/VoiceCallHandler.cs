@@ -259,6 +259,13 @@ public sealed class VoiceCallHandler
         }
     }
 
+    /// <summary>Cancel every in-flight Call TTS stream (failsafe / global stop).</summary>
+    public void CancelAllSpeak()
+    {
+        foreach (var id in _speakCts.Keys)
+            CancelSpeak(id);
+    }
+
     private async Task EndInternalAsync(Guid connectionSessionId, CancellationToken cancellationToken)
     {
         CancelSpeak(connectionSessionId);

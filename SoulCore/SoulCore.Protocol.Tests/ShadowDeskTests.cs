@@ -331,6 +331,10 @@ public class ShadowDeskTests
         {
         }
 
+        public void ClearCursor(string? action = null)
+        {
+        }
+
         public DesktopViewSnapshot GetSnapshot() =>
             new(false, null, "jpeg", 0, 0, null, null, null, null, true, "desktop");
 

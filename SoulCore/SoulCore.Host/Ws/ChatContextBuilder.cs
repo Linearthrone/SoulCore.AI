@@ -48,6 +48,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     private readonly ICharter _charter;
     private readonly IEmotionState _emotion;
     private readonly IToolsAccessSettings _toolsAccess;
+    private readonly IFailsafeState? _failsafe;
     private readonly IVictoriaSopStore? _sops;
     private readonly IGrowthService? _growth;
     private readonly IVictoriaJournalStore? _journals;
@@ -70,13 +71,15 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IVictoriaActivitiesLogStore? activitiesLog = null,
         IFocusBoard? focus = null,
         IChatTranscriptStore? transcript = null,
-        IOptions<HostBindOptions>? host = null)
+        IOptions<HostBindOptions>? host = null,
+        IFailsafeState? failsafe = null)
     {
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
         _charter = charter ?? throw new ArgumentNullException(nameof(charter));
         _emotion = emotion ?? throw new ArgumentNullException(nameof(emotion));
         _toolsAccess = toolsAccess ?? throw new ArgumentNullException(nameof(toolsAccess));
+        _failsafe = failsafe;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _sops = sops;
         _growth = growth;
@@ -202,6 +205,18 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             preamble = HomeBodyGuidance.AppendToPreamble(preamble);
             preamble = ChiefArchitectGuidance.AppendToPreamble(preamble);
             preamble = EmailGuidance.AppendToPreamble(preamble);
+
+            var failsafeNotice = _failsafe?.ConsumePromptNotice();
+            if (string.IsNullOrWhiteSpace(failsafeNotice) && _failsafe?.IsTripped == true)
+            {
+                failsafeNotice =
+                    "[Failsafe]\nComputer control is OFF (failsafe). Do not call desktop_* / browser_* control tools until Kayleigh re-enables it.";
+            }
+
+            if (!string.IsNullOrWhiteSpace(failsafeNotice))
+                preamble = string.IsNullOrWhiteSpace(preamble)
+                    ? failsafeNotice
+                    : failsafeNotice + "\n\n" + preamble.TrimStart();
         }
 
         return new ChatContext(preamble, identityAnchors, recentMemories, emotionPreamble);

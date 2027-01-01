@@ -92,6 +92,8 @@ internal static class CompanionServiceCollectionExtensions
         services.AddSingleton<LoopTickHandler>();
         services.AddSingleton<ChatWebSocketSessionRunner>();
         services.AddSingleton<ChatWebSocketHandler>();
+        services.AddSingleton<SoulCore.Host.Failsafe.FailsafeTripCoordinator>();
+        services.AddHostedService<SoulCore.Host.Failsafe.FailsafeWatchdogHostedService>();
 
         if (unrealOptions.Enabled)
         {
