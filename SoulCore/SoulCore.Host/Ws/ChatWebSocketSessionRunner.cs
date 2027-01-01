@@ -41,6 +41,8 @@ public sealed class ChatWebSocketSessionRunner
     {
         var sessionId = _hub.Register(socket);
         _logger.LogInformation("WS session {SessionId} accepted", sessionId);
+        var chatSerial = new SemaphoreSlim(1, 1);
+        var inflight = new List<Task>();
 
         try
         {
@@ -64,6 +66,7 @@ public sealed class ChatWebSocketSessionRunner
                     result = await socket.ReceiveAsync(buffer, cancellationToken).ConfigureAwait(false);
                     if (result.MessageType == WebSocketMessageType.Close)
                     {
+                        await DrainChatAsync(inflight).ConfigureAwait(false);
                         await socket.CloseAsync(
                             WebSocketCloseStatus.NormalClosure,
                             "bye",
@@ -78,11 +81,15 @@ public sealed class ChatWebSocketSessionRunner
                     continue;
 
                 var json = Encoding.UTF8.GetString(ms.ToArray());
-                await HandleTextAsync(socket, json, sessionId, cancellationToken).ConfigureAwait(false);
+                await HandleTextAsync(socket, json, sessionId, chatSerial, inflight, cancellationToken)
+                    .ConfigureAwait(false);
             }
         }
         finally
         {
+            await DrainChatAsync(inflight).ConfigureAwait(false);
+            chatSerial.Dispose();
+            WsFrameSender.ReleaseSocket(socket);
             _hub.Unregister(sessionId);
             _logger.LogInformation("WS session {SessionId} closed", sessionId);
         }
@@ -92,6 +99,8 @@ public sealed class ChatWebSocketSessionRunner
         WebSocket socket,
         string json,
         Guid connectionSessionId,
+        SemaphoreSlim chatSerial,
+        List<Task> inflight,
         CancellationToken cancellationToken)
     {
         if (!SoulCoreFrame.TryParse(json, out var frame) || frame is null)
@@ -115,8 +124,9 @@ public sealed class ChatWebSocketSessionRunner
                 break;
 
             case SoulCoreFrameTypes.ChatSend:
-                await _chatSend.HandleAsync(socket, frame, connectionSessionId, cancellationToken)
-                    .ConfigureAwait(false);
+                // Keep the receive loop free so barge-in, flush, and mic audio
+                // can arrive while inference / Call TTS is still running.
+                inflight.Add(RunChatTurnAsync(socket, frame, connectionSessionId, chatSerial, cancellationToken));
                 break;
 
             case SoulCoreFrameTypes.EmotionCorrect:
@@ -142,6 +152,16 @@ public sealed class ChatWebSocketSessionRunner
                     .ConfigureAwait(false);
                 break;
 
+            case SoulCoreFrameTypes.VoiceCallFlush:
+                await _voiceCall.HandleFlushAsync(socket, frame, connectionSessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
+
+            case SoulCoreFrameTypes.VoiceCallBargeIn:
+                await _voiceCall.HandleBargeInAsync(socket, frame, connectionSessionId, cancellationToken)
+                    .ConfigureAwait(false);
+                break;
+
             default:
                 await WsFrameSender.SendFrameAsync(
                     socket,
@@ -151,6 +171,50 @@ public sealed class ChatWebSocketSessionRunner
                         id: frame.Id),
                     cancellationToken).ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private async Task RunChatTurnAsync(
+        WebSocket socket,
+        SoulCoreFrame frame,
+        Guid connectionSessionId,
+        SemaphoreSlim chatSerial,
+        CancellationToken cancellationToken)
+    {
+        await chatSerial.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await _chatSend.HandleAsync(socket, frame, connectionSessionId, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            /* session closing */
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "chat.send failed for session {SessionId}", connectionSessionId);
+        }
+        finally
+        {
+            chatSerial.Release();
+        }
+    }
+
+    private static async Task DrainChatAsync(List<Task> inflight)
+    {
+        Task[] pending;
+        lock (inflight)
+            pending = inflight.ToArray();
+        if (pending.Length == 0)
+            return;
+        try
+        {
+            await Task.WhenAll(pending).ConfigureAwait(false);
+        }
+        catch
+        {
+            /* individual turns already logged */
         }
     }
 }

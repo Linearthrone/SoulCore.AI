@@ -40,7 +40,7 @@ public sealed class BrowserClickTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
 
         if (args.ValueKind != JsonValueKind.Object)
             return new ToolResult(false, "error: browser_click expects a JSON object with 'x' and 'y'.", null);

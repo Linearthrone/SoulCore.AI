@@ -39,7 +39,11 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
     private readonly ILogger _logger;
     private readonly ClientWebSocket _ws = new();
     private readonly CancellationTokenSource _cts = new();
+    private readonly SonioxUtteranceAccumulator _utterance;
+    private readonly SemaphoreSlim _sendGate = new(1, 1);
     private Task? _receiveLoop;
+    private Task? _silenceLoop;
+    private TaskCompletionSource<bool>? _finalizeWait;
     private bool _started;
 
     public SonioxRealtimeSttSession(
@@ -50,6 +54,8 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _onTranscript = onTranscript ?? throw new ArgumentNullException(nameof(onTranscript));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _utterance = new SonioxUtteranceAccumulator(
+            TimeSpan.FromMilliseconds(Math.Max(200, _options.SttUtteranceSilenceMs)));
     }
 
     public async Task ConnectAsync(CancellationToken cancellationToken)
@@ -68,25 +74,71 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
             enable_endpoint_detection = true
         });
         var bytes = Encoding.UTF8.GetBytes(start);
-        await _ws.SendAsync(bytes, WebSocketMessageType.Text, true, cancellationToken).ConfigureAwait(false);
+        await SendLockedAsync(bytes, WebSocketMessageType.Text, cancellationToken).ConfigureAwait(false);
         _started = true;
         _receiveLoop = Task.Run(() => ReceiveLoopAsync(_cts.Token), CancellationToken.None);
+        _silenceLoop = Task.Run(() => SilenceLoopAsync(_cts.Token), CancellationToken.None);
     }
 
     public async Task SendAudioAsync(ReadOnlyMemory<byte> pcmOrEncoded, CancellationToken cancellationToken = default)
     {
         if (!_started || _ws.State != WebSocketState.Open || pcmOrEncoded.Length == 0)
             return;
-        await _ws.SendAsync(pcmOrEncoded, WebSocketMessageType.Binary, true, cancellationToken)
+        await SendLockedAsync(pcmOrEncoded, WebSocketMessageType.Binary, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task FlushUtteranceAsync(CancellationToken cancellationToken = default)
+    {
+        // PTT release can beat Soniox's last finals. Ask the server to finalize
+        // (session stays open) and wait for <fin> before dispatching.
+        if (_started && _ws.State == WebSocketState.Open)
+        {
+            var wait = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _finalizeWait = wait;
+            try
+            {
+                // ~200ms of 16 kHz s16le silence so the model can close the utterance.
+                var silence = new byte[16000 * 2 / 5];
+                await SendLockedAsync(silence, WebSocketMessageType.Binary, cancellationToken)
+                    .ConfigureAwait(false);
+                var finalize = Encoding.UTF8.GetBytes("{\"type\":\"finalize\"}");
+                await SendLockedAsync(finalize, WebSocketMessageType.Text, cancellationToken)
+                    .ConfigureAwait(false);
+                await wait.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                _logger.LogDebug("Soniox finalize wait timed out; flushing local accumulator");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                /* wait timed out via WaitAsync cancel from timeout token */
+            }
+            finally
+            {
+                if (ReferenceEquals(_finalizeWait, wait))
+                    _finalizeWait = null;
+            }
+        }
+
+        var text = _utterance.Flush();
+        if (text is null)
+            return;
+        await EmitUtteranceAsync(text, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task FinishAsync(CancellationToken cancellationToken = default)
     {
+        // Whatever she already said belongs to this turn, even if Soniox never
+        // reported the endpoint before the call ended.
+        await FlushUtteranceAsync(cancellationToken).ConfigureAwait(false);
+
         if (_ws.State == WebSocketState.Open)
         {
             // Empty text frame ends the stream per Soniox docs.
-            await _ws.SendAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Text, true, cancellationToken)
+            await SendLockedAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Text, cancellationToken)
                 .ConfigureAwait(false);
         }
 
@@ -95,6 +147,8 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
             _cts.Cancel();
             if (_receiveLoop is not null)
                 await Task.WhenAny(_receiveLoop, Task.Delay(2000, CancellationToken.None)).ConfigureAwait(false);
+            if (_silenceLoop is not null)
+                await Task.WhenAny(_silenceLoop, Task.Delay(500, CancellationToken.None)).ConfigureAwait(false);
         }
         catch
         {
@@ -114,13 +168,73 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
         }
 
         _cts.Dispose();
+        _sendGate.Dispose();
         _ws.Dispose();
+    }
+
+    private async Task SendLockedAsync(
+        ReadOnlyMemory<byte> payload,
+        WebSocketMessageType type,
+        CancellationToken cancellationToken)
+    {
+        await _sendGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_ws.State != WebSocketState.Open)
+                return;
+            await _ws.SendAsync(payload, type, true, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _sendGate.Release();
+        }
+    }
+
+    /// <summary>
+    /// Soniox does not always send an endpoint marker (background noise, a trailing
+    /// word clipped by the mic closing). A quiet gap closes the utterance instead.
+    /// </summary>
+    private async Task SilenceLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(200, ct).ConfigureAwait(false);
+                var text = _utterance.TakeIfSilent(DateTimeOffset.UtcNow);
+                if (text is not null)
+                    await EmitUtteranceAsync(text, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            /* normal */
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Soniox utterance silence watch ended");
+        }
+    }
+
+    private async Task EmitUtteranceAsync(string text, CancellationToken ct)
+    {
+        try
+        {
+            await _onTranscript(text, true, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            /* caller went away */
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Soniox utterance dispatch failed");
+        }
     }
 
     private async Task ReceiveLoopAsync(CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
-        var finals = new StringBuilder();
         try
         {
             while (_ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
@@ -144,27 +258,31 @@ public sealed class SonioxRealtimeSttSession : IRealtimeSttSession
                     || tokens.ValueKind != JsonValueKind.Array)
                     continue;
 
-                var nonFinal = new StringBuilder();
+                var parsed = new List<SonioxUtteranceAccumulator.Token>();
                 foreach (var t in tokens.EnumerateArray())
                 {
                     var piece = t.TryGetProperty("text", out var tt) ? tt.GetString() ?? "" : "";
                     var isFinal = t.TryGetProperty("is_final", out var f) && f.ValueKind == JsonValueKind.True;
-                    if (isFinal)
-                        finals.Append(piece);
-                    else
-                        nonFinal.Append(piece);
+                    parsed.Add(new SonioxUtteranceAccumulator.Token(piece, isFinal));
                 }
 
-                if (finals.Length > 0)
+                // One chat turn per utterance: finals are held until Soniox's endpoint
+                // marker, a quiet gap, or push-to-talk release.
+                var update = _utterance.Ingest(parsed, DateTimeOffset.UtcNow);
+                if (update.Utterance is { } utterance)
+                    await EmitUtteranceAsync(utterance, ct).ConfigureAwait(false);
+                else if (update.Partial is { } partial)
+                    await _onTranscript(partial, false, ct).ConfigureAwait(false);
+
+                foreach (var token in parsed)
                 {
-                    var text = finals.ToString().Trim();
-                    finals.Clear();
-                    if (text.Length > 0)
-                        await _onTranscript(text, true, ct).ConfigureAwait(false);
-                }
-                else if (nonFinal.Length > 0)
-                {
-                    await _onTranscript(nonFinal.ToString().Trim(), false, ct).ConfigureAwait(false);
+                    if (SonioxUtteranceAccumulator.IsTurnMarker(token.Text)
+                        && (token.Text ?? string.Empty).Trim()
+                            .Equals(SonioxUtteranceAccumulator.StreamFinishedMarker, StringComparison.Ordinal))
+                    {
+                        _finalizeWait?.TrySetResult(true);
+                        break;
+                    }
                 }
             }
         }

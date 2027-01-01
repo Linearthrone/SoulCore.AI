@@ -117,7 +117,12 @@ internal static class ToolsServiceCollectionExtensions
         // cua = local cua-driver agent cursor (LLMOD blue overlay; OS mouse untouched).
         // Optional Tools:DesktopTargetWindowTitle hard-scopes clicks to that window (BED-188).
         // Session gates are mutable via GET/POST /settings/tools (Settings → Tools & Access).
-        services.AddSingleton<ComputerControlGate>();
+        // Sticky failsafe state is loaded first so ComputerControlGate can consult it.
+        services.AddSingleton<IFailsafeState, FailsafeState>();
+        services.AddSingleton<ComputerControlGate>(sp =>
+            new ComputerControlGate(
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<SoulCore.Config.ToolsOptions>>(),
+                sp.GetRequiredService<IFailsafeState>()));
         services.AddSingleton<IComputerControlGate>(sp => sp.GetRequiredService<ComputerControlGate>());
         services.AddSingleton<IToolsAccessSettings>(sp => sp.GetRequiredService<ComputerControlGate>());
         services.AddSingleton<IVictoriaBrowserViewHub, VictoriaBrowserViewHub>();

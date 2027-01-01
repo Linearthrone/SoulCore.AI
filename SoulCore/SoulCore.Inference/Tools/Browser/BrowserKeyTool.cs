@@ -30,7 +30,7 @@ public sealed class BrowserKeyTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!BrowserToolGate.IsControlAllowed(_access))
-            return new ToolResult(false, BrowserToolGate.ControlDenied, null);
+            return BrowserToolGate.RefuseControl(_access);
 
         if (args.ValueKind != JsonValueKind.Object)
             return new ToolResult(false, "error: browser_key expects a JSON object with 'key'.", null);

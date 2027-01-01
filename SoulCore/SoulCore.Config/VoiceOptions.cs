@@ -28,6 +28,12 @@ public sealed class VoiceOptions
     /// <summary>Realtime STT model (Call).</summary>
     public string SttRealtimeModel { get; set; } = "stt-rt-v6";
 
+    /// <summary>
+    /// Quiet span after the newest Soniox final that closes an utterance when no endpoint
+    /// marker arrives, so one spoken turn stays one chat turn. Floor is 200 ms.
+    /// </summary>
+    public int SttUtteranceSilenceMs { get; set; } = 1200;
+
     /// <summary>Realtime TTS model.</summary>
     public string TtsModel { get; set; } = "tts-rt-v2";
 

@@ -199,6 +199,12 @@ public class SoulLoopScaffoldSingleFlightTests
 
         public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(int limit, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());
+
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedForLoopAsync(int limit, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref RecallCallCount);
+            return Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());
+        }
     }
 
     private sealed class FixedEmotionStub : IEmotionState
@@ -249,5 +255,14 @@ public class SoulLoopScaffoldSingleFlightTests
 
         public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(int limit, CancellationToken cancellationToken = default)
             => Task.FromResult<IReadOnlyList<MemoryRecallLine>>(Array.Empty<MemoryRecallLine>());
+
+        public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedForLoopAsync(int limit, CancellationToken cancellationToken = default)
+        {
+            var dated = _recent
+                .Select(c => new MemoryRecallLine(c, string.Empty))
+                .Take(Math.Max(0, limit))
+                .ToList();
+            return Task.FromResult<IReadOnlyList<MemoryRecallLine>>(dated);
+        }
     }
 }

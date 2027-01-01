@@ -56,9 +56,19 @@ public interface IMemoryStore
 
     /// <summary>
     /// Same as <see cref="RecallRecentAsync"/> but includes <c>occurred_at</c> per hit
-    /// (PROP-20.2 dated recall).
+    /// (PROP-20.2 dated recall). Chat/SMS/[Focus]/timeline/journal catch-up use this
+    /// path, which omits SoulLoop self-reflections (<c>source=self</c>).
     /// </summary>
     Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(
         int limit,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Recent episodic rows including SoulLoop self-reflections. Chat-facing recall
+    /// must use <see cref="RecallRecentDatedAsync"/> instead.
+    /// </summary>
+    Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedForLoopAsync(
+        int limit,
+        CancellationToken cancellationToken = default)
+        => RecallRecentDatedAsync(limit, cancellationToken);
 }

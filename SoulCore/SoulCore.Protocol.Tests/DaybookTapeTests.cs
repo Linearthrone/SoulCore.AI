@@ -208,7 +208,8 @@ public class DaybookTapeTests
             preamble,
             StringComparison.Ordinal);
         Assert.Contains("[Memory]", preamble, StringComparison.Ordinal);
-        Assert.Contains("2026-11-19T12:00:00.000Z | episodic tea plan", preamble, StringComparison.Ordinal);
+        Assert.Contains("| episodic tea plan", preamble, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-11-19T12:00:00.000Z | episodic tea plan", preamble, StringComparison.Ordinal);
         Assert.True(
             preamble.IndexOf(DaybookTape.Marker, StringComparison.Ordinal)
             < preamble.IndexOf("[Memory]", StringComparison.Ordinal));

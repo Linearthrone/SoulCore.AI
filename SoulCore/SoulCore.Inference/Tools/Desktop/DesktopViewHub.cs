@@ -18,6 +18,9 @@ public interface IDesktopViewHub
 
     void RecordAction(string action, int? cursorX = null, int? cursorY = null);
 
+    /// <summary>Clear soft-cursor coords after a failsafe trip.</summary>
+    void ClearCursor(string? action = null);
+
     DesktopViewSnapshot GetSnapshot();
 
     /// <summary>Copy of latest image bytes (null if none).</summary>
@@ -210,6 +213,18 @@ public sealed class DesktopViewHub : IDesktopViewHub
 
         if (mirrorState is not null && cursorX is int mx && cursorY is int my)
             _mirrorCursor?.Invoke(mx, my, mirrorState);
+    }
+
+    public void ClearCursor(string? action = null)
+    {
+        lock (_gate)
+        {
+            _cursorX = null;
+            _cursorY = null;
+            if (!string.IsNullOrWhiteSpace(action))
+                _lastAction = action.Trim();
+            _updatedAt = DateTimeOffset.UtcNow;
+        }
     }
 
     /// <summary>

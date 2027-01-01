@@ -689,6 +689,41 @@ internal static class WebApplicationExtensions
 
         app.MapGet("/settings/tools", (IToolsAccessSettings access) => Results.Json(ToolsSettingsDto(access)));
 
+        app.MapGet("/api/failsafe/status", (SoulCore.Host.Failsafe.FailsafeTripCoordinator failsafe) =>
+            Results.Json(failsafe.StatusDto()));
+
+        app.MapPost("/api/failsafe/trip", async (
+            HttpRequest request,
+            SoulCore.Host.Failsafe.FailsafeTripCoordinator failsafe) =>
+        {
+            string? reason = null;
+            try
+            {
+                using var doc = await JsonDocument.ParseAsync(request.Body).ConfigureAwait(false);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("reason", out var r)
+                    && r.ValueKind == JsonValueKind.String)
+                {
+                    reason = r.GetString();
+                }
+            }
+            catch (JsonException)
+            {
+                // Empty body is fine — default reason.
+            }
+
+            var dto = await failsafe.TripAsync(reason, request.HttpContext.RequestAborted).ConfigureAwait(false);
+            return Results.Json(dto);
+        }).AddEndpointFilter(CompanionEmailAuthFilter);
+
+        app.MapPost("/api/failsafe/reset", async (
+            HttpRequest request,
+            SoulCore.Host.Failsafe.FailsafeTripCoordinator failsafe) =>
+        {
+            var dto = await failsafe.ResetAsync(request.HttpContext.RequestAborted).ConfigureAwait(false);
+            return Results.Json(dto);
+        }).AddEndpointFilter(CompanionEmailAuthFilter);
+
         app.MapPost("/settings/tools", async (HttpRequest request, IToolsAccessSettings access) =>
         {
             using var doc = await JsonDocument.ParseAsync(request.Body).ConfigureAwait(false);
@@ -713,7 +748,19 @@ internal static class WebApplicationExtensions
             if (ReadBool(root, "allowBrowserCapture") is { } browserCap)
                 access.SetAllowBrowserCapture(browserCap);
             if (ReadBool(root, "allowComputerControl") is { } control)
+            {
+                if (control && access.IsFailsafeTripped)
+                {
+                    return Results.Conflict(new
+                    {
+                        error = "failsafe_tripped",
+                        message = "Computer control stays off until Failsafe is re-enabled.",
+                        tools = ToolsSettingsDto(access),
+                    });
+                }
+
                 access.SetAllowComputerControl(control);
+            }
             if (ReadBool(root, "softCursorRestore") is { } soft)
                 access.SetSoftCursorRestore(soft);
             if (ReadBool(root, "vmEmbedPane") is { } vmEmbed)
@@ -1485,6 +1532,7 @@ internal static class WebApplicationExtensions
             allowDesktopCapture = access.AllowDesktopCapture,
             allowBrowserCapture = access.AllowBrowserCapture,
             allowComputerControl = access.AllowComputerControl,
+            failsafeTripped = access.IsFailsafeTripped,
             softCursorRestore = access.SoftCursorRestore,
             vmEmbedPane = access.VmEmbedPane,
             allowMt4Read = access.AllowMt4Read,
@@ -1500,7 +1548,7 @@ internal static class WebApplicationExtensions
             cuaDriverAvailable = cuaPath is not null,
             cuaDriverPath = cuaPath,
             scope = "session",
-            note = "Session gates until Host restart. Seeded from Tools in appsettings.json. Presence Settings → Tools & Access → Embed VirtualBox in Her screen toggles VmEmbedPane (KsDevice HWND)."
+            note = "Session gates until Host restart. Seeded from Tools in appsettings.json. Presence Settings → Tools & Access → Embed VirtualBox in Her screen toggles VmEmbedPane (KsDevice HWND). Failsafe sticky trip survives Host restart until Re-enable."
         };
     }
 

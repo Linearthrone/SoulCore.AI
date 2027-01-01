@@ -33,7 +33,7 @@ public sealed class VsCodeOpenTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         var path = GuestListDirTool.ReadString(args, "path");
         if (string.IsNullOrWhiteSpace(path))
             return new ToolResult(false, "error: vscode_open requires 'path'.", null);

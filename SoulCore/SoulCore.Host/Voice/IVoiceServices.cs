@@ -33,4 +33,11 @@ public interface IRealtimeSttSession : IAsyncDisposable
 {
     Task SendAudioAsync(ReadOnlyMemory<byte> pcmOrEncoded, CancellationToken cancellationToken = default);
     Task FinishAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Closes the utterance being accumulated and emits it as one final transcript,
+    /// without ending the session. Push-to-talk release calls this; the websocket stays
+    /// open for the next press.
+    /// </summary>
+    Task FlushUtteranceAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

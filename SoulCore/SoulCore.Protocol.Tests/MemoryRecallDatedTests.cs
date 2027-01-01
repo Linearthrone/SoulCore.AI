@@ -1,3 +1,4 @@
+using SoulCore.Core;
 using SoulCore.Host.Ws;
 using SoulCore.Memory;
 
@@ -71,20 +72,23 @@ public class MemoryRecallDatedTests
     /// order by day without inventing a clock.
     /// </summary>
     [Fact]
-    public void MemoryTape_FormatLine_ExposesOccurredAtForChronology()
+    public void MemoryTape_FormatLine_ExposesLocalStampWithRelativeAge()
     {
+        var zone = NowClock.ResolveTimeZone("America/New_York");
+        var now = new DateTimeOffset(2026, 11, 19, 18, 0, 0, TimeSpan.Zero);
         var earlier = new MemoryRecallLine("tea with Kayleigh", "2026-11-10T09:00:00.000Z");
         var later = new MemoryRecallLine("coffee plan", "2026-11-19T08:00:00.000Z");
-        var earlierLine = MemoryTape.FormatLine(earlier);
-        var laterLine = MemoryTape.FormatLine(later);
+        var earlierLine = MemoryTape.FormatLine(earlier, now, zone);
+        var laterLine = MemoryTape.FormatLine(later, now, zone);
 
-        Assert.Equal("2026-11-10T09:00:00.000Z | tea with Kayleigh", earlierLine);
-        Assert.Equal("2026-11-19T08:00:00.000Z | coffee plan", laterLine);
+        Assert.Equal("Tue 4:00 AM (9 days ago) | tea with Kayleigh", earlierLine);
+        Assert.Equal("Thu 3:00 AM (10 hours ago) | coffee plan", laterLine);
 
         var (block, dropped) = MemoryTape.BuildMemoryBlock(
             new[] { earlier, later },
             budget: 4000,
-            utcNow: new DateTimeOffset(2026, 11, 19, 18, 0, 0, TimeSpan.Zero));
+            utcNow: now,
+            timeZone: zone);
 
         Assert.Equal(0, dropped);
         Assert.Contains(laterLine, block, StringComparison.Ordinal);
@@ -112,8 +116,9 @@ public class MemoryRecallDatedTests
             maxLines: 2);
 
         Assert.Equal(1, dropped);
-        Assert.Contains("- 2026-11-19T10:00:00.000Z | a", block, StringComparison.Ordinal);
-        Assert.Contains("- 2026-11-19T09:00:00.000Z | b", block, StringComparison.Ordinal);
+        Assert.Contains("| a", block, StringComparison.Ordinal);
+        Assert.Contains("| b", block, StringComparison.Ordinal);
         Assert.DoesNotContain("| c", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-11-19T10:00:00.000Z", block, StringComparison.Ordinal);
     }
 }

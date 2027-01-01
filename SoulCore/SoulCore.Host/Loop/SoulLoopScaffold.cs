@@ -114,9 +114,18 @@ public sealed class SoulLoopScaffold : ISoulLoop
         try
         {
             var limit = Math.Clamp(_options.EpisodicRecallLimit, 0, 20);
-            recent = limit == 0
-                ? Array.Empty<string>()
-                : await _memory.RecallRecentAsync(limit, cancellationToken).ConfigureAwait(false);
+            // Include self-reflections here — chat/SMS recall excludes them on purpose.
+            if (limit == 0)
+            {
+                recent = Array.Empty<string>();
+            }
+            else
+            {
+                var dated = await _memory
+                    .RecallRecentDatedForLoopAsync(limit, cancellationToken)
+                    .ConfigureAwait(false);
+                recent = dated.Select(d => d.Content).ToList();
+            }
         }
         catch (Exception ex)
         {

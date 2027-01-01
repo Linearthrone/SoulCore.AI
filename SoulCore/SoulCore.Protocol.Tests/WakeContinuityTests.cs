@@ -22,14 +22,17 @@ public class WakeContinuityTests
             new WakeContinuity.ExchangeLine("assistant", "I am watching the Tree Stories video.", "2026-10-25T15:10:11Z")
         };
 
-        var block = WakeContinuity.BuildLeftOffBlock(lines);
+        var now = new DateTimeOffset(2026, 10, 25, 18, 10, 11, TimeSpan.Zero);
+        var zone = NowClock.ResolveTimeZone("America/New_York");
+        var block = WakeContinuity.BuildLeftOffBlock(lines, now, zone);
 
         Assert.StartsWith("[Where we left off]", block, StringComparison.Ordinal);
         Assert.Contains("do not start as a beginner", block, StringComparison.Ordinal);
-        Assert.Contains("Last exchange: 2026-10-25T15:10:11Z", block, StringComparison.Ordinal);
+        Assert.Contains("Last exchange: Sun 11:10 AM (3 hours ago)", block, StringComparison.Ordinal);
         Assert.Contains("Kayleigh: did you finish the video yet?", block, StringComparison.Ordinal);
         Assert.Contains("Victoria: I am watching the Tree Stories video.", block, StringComparison.Ordinal);
         Assert.DoesNotContain("BE101", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-10-25T15:10:11Z", block, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -17,7 +17,10 @@ public static class WakeContinuity
     /// <summary>
     /// Latest completed exchange. Empty when the tail has no user or assistant text.
     /// </summary>
-    public static string BuildLeftOffBlock(IReadOnlyList<ExchangeLine> recentOldestFirst)
+    public static string BuildLeftOffBlock(
+        IReadOnlyList<ExchangeLine> recentOldestFirst,
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? timeZone = null)
     {
         if (recentOldestFirst is null || recentOldestFirst.Count == 0)
             return string.Empty;
@@ -57,7 +60,26 @@ public static class WakeContinuity
             "use your remembered steps and SOPs — do not start as a beginner. " +
             "Do not invent a different site or course platform.\n");
         if (at is not null)
-            sb.Append("Last exchange: ").Append(at).Append('\n');
+        {
+            var now = utcNow ?? DateTimeOffset.UtcNow;
+            var zone = timeZone ?? NowClock.ResolveTimeZone(null);
+            var stamp = NowClock.FormatMemoryStamp(at, now, zone);
+            sb.Append("Last exchange: ").Append(stamp);
+            if (DateTimeOffset.TryParse(
+                    at,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal
+                        | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                    out var when))
+            {
+                var age = NowClock.FormatRelativeAge(now - when);
+                if (!stamp.Contains(age, StringComparison.Ordinal))
+                    sb.Append(" — ").Append(age);
+            }
+
+            sb.Append('\n');
+        }
+
         if (user is not null)
             sb.Append("Kayleigh: ").Append(Truncate(user)).Append('\n');
         if (assistant is not null)

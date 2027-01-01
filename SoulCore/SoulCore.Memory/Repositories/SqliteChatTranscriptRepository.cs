@@ -148,6 +148,26 @@ public sealed class SqliteChatTranscriptRepository : IChatTranscriptStore
         }, cancellationToken).ConfigureAwait(false);
     }
 
+    public async Task<DateTimeOffset?> GetNewestHumanContactUtcAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await _session.RunDbAsync(async ct =>
+        {
+            await using var cmd = _session.Connection.CreateCommand();
+            cmd.CommandText =
+                """
+                SELECT occurred_at FROM chat_messages
+                WHERE role = 'user'
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT 1;
+                """;
+            var result = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            if (result is null or DBNull)
+                return null;
+            return ChronologyText.TryParseOccurredAt(Convert.ToString(result, CultureInfo.InvariantCulture));
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task<IReadOnlyList<ChatTranscriptMessage>> ReadPageAsync(
         string sql,
         string conversationId,

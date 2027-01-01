@@ -9,6 +9,9 @@ public interface IToolsAccessSettings
     bool AllowDesktopCapture { get; }
     bool AllowBrowserCapture { get; }
     bool AllowComputerControl { get; }
+
+    /// <summary>Sticky failsafe kill switch — control stays off until human reset.</summary>
+    bool IsFailsafeTripped { get; }
     bool AllowMt4Read { get; }
     bool AllowMt4Trade { get; }
     bool AllowEmailRead { get; }

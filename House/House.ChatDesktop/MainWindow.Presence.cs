@@ -259,9 +259,11 @@ public partial class MainWindow
         var snap = await _toolsSettings.GetAsync().ConfigureAwait(true);
         if (!snap.Reachable) return;
 
+        // Never force control back on while the sticky failsafe is down.
+        var wantControl = !snap.FailsafeTripped;
         var needPatch = !snap.AllowDesktopCapture
                         || !snap.AllowBrowserCapture
-                        || !snap.AllowComputerControl
+                        || (wantControl && !snap.AllowComputerControl)
                         || !snap.SoftCursorRestore;
 
         if (needPatch)
@@ -269,12 +271,63 @@ public partial class MainWindow
             snap = await _toolsSettings.PatchAsync(
                 allowDesktopCapture: true,
                 allowBrowserCapture: true,
-                allowComputerControl: true,
+                allowComputerControl: wantControl ? true : null,
                 softCursorRestore: true).ConfigureAwait(true);
         }
 
         _toolsDefaultsApplied = snap.Reachable;
         ApplyToolsAccess(snap, saved: needPatch);
+        await RefreshFailsafeUiAsync().ConfigureAwait(true);
+    }
+
+    private async Task RefreshFailsafeUiAsync()
+    {
+        var status = await _failsafe.GetStatusAsync().ConfigureAwait(true);
+        ApplyFailsafeStatus(status);
+    }
+
+    private void ApplyFailsafeStatus(FailsafeStatusSnapshot status)
+    {
+        if (status.Reachable && !string.IsNullOrWhiteSpace(status.Hotkey))
+            _failsafeHotkeyLabel = status.Hotkey.Trim();
+
+        _failsafeTripped = status.Reachable && status.Tripped;
+        if (FailsafeBanner is not null)
+            FailsafeBanner.IsVisible = _failsafeTripped;
+
+        if (FailsafeBannerDetail is not null)
+        {
+            var reason = string.IsNullOrWhiteSpace(status.Reason) ? "failsafe" : status.Reason.Trim();
+            FailsafeBannerDetail.Text = _failsafeTripped
+                ? $"Computer control is off ({reason}). Chord {_failsafeHotkeyLabel}; corner kill {(status.CornerKillEnabled ? status.CornerDwellMs + " ms" : "off")}."
+                : "Computer control is off until you re-enable it.";
+        }
+
+        if (FailsafeHotkeySettingsText is not null)
+        {
+            FailsafeHotkeySettingsText.Text =
+                $"Failsafe: {_failsafeHotkeyLabel} · corner kill {(status.CornerKillEnabled ? status.CornerDwellMs + " ms" : "off")}";
+        }
+    }
+
+    private async void FailsafeReenable_Click(object? sender, RoutedEventArgs e)
+    {
+        if (FailsafeReenableButton is not null)
+            FailsafeReenableButton.IsEnabled = false;
+        try
+        {
+            var status = await _failsafe.ResetAsync().ConfigureAwait(true);
+            ApplyFailsafeStatus(status);
+            AppendSystemNotice(status.Tripped
+                ? $"Failsafe still tripped ({status.Detail ?? status.Reason ?? "unknown"})"
+                : "Failsafe cleared — computer control re-enabled.");
+            await RefreshToolsAccessAsync().ConfigureAwait(true);
+        }
+        finally
+        {
+            if (FailsafeReenableButton is not null)
+                FailsafeReenableButton.IsEnabled = true;
+        }
     }
 
     private void ApplyServiceIndicators(SoulCoreHealthSnapshot? health = null, ToolsAccessSnapshot? tools = null)
@@ -534,6 +587,100 @@ public partial class MainWindow
         PttButton.AddHandler(PointerPressedEvent, PttPressed, RoutingStrategies.Tunnel);
         PttButton.AddHandler(PointerReleasedEvent, PttReleased, RoutingStrategies.Tunnel);
         PttButton.AddHandler(PointerCaptureLostEvent, PttCaptureLost, RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>
+    /// Global Ctrl+Alt (configurable) hold-to-talk via WH_KEYBOARD_LL. Uses the
+    /// streaming Call path; the on-screen button keeps the batch /api/stt path.
+    /// </summary>
+    private void WireGlobalPushToTalkHotkey()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            AppendSystemNotice("Global push-to-talk hotkey is Windows-only.");
+            return;
+        }
+
+        var chord = _uiSettings.PushToTalkHotkey;
+        if (!GlobalPushToTalkHotkey.TryParseChord(chord, out _, out var error))
+        {
+            AppendSystemNotice($"Push-to-talk hotkey invalid ({error}) — using Ctrl+Alt.");
+            chord = "Ctrl+Alt";
+        }
+
+        _globalPtt.Pressed += () => Dispatcher.UIThread.Post(() => _ = OnGlobalPttPressedAsync());
+        _globalPtt.Released += () => Dispatcher.UIThread.Post(() => _ = OnGlobalPttReleasedAsync());
+        _globalPtt.Start(chord);
+        AppendSystemNotice($"Global push-to-talk armed — hold {chord}");
+    }
+
+    private async Task OnGlobalPttPressedAsync()
+    {
+        if (_hotkeyPttHeld)
+            return;
+        _hotkeyPttHeld = true;
+
+        // Barge-in: new press while she is speaking cancels playback + in-flight reply.
+        if (_sheSpeaking || _callPlayer.HasPendingPlayback)
+        {
+            _callPlayer.Stop();
+            CallSphere?.SetSpeaking(false);
+            _sheSpeaking = false;
+            await _ws.SendVoiceCallBargeInAsync().ConfigureAwait(true);
+            if (!_hotkeyPttHeld)
+            {
+                ApplyCallMicGate();
+                return;
+            }
+        }
+
+        if (!_callActive)
+        {
+            _hotkeyOwnedCall = true;
+            await StartCallAsync().ConfigureAwait(true);
+            if (!_callActive)
+            {
+                _hotkeyPttHeld = false;
+                _hotkeyOwnedCall = false;
+                if (PttHintText is not null)
+                    PttHintText.Text = _ws.LastError ?? "Call start failed for hotkey PTT.";
+                return;
+            }
+        }
+
+        if (!_hotkeyPttHeld)
+        {
+            ApplyCallMicGate();
+            return;
+        }
+
+        ApplyCallMicGate();
+        if (!_callMic.IsRunning)
+        {
+            _callMic.ChunkReady -= OnCallMicChunk;
+            _callMic.ChunkReady += OnCallMicChunk;
+            _callMic.Start();
+        }
+
+        SetPttLive(true);
+        if (PttHintText is not null)
+            PttHintText.Text = "Hotkey listening… release to send.";
+        if (CallStatusText is not null)
+            CallStatusText.Text = "Listening…";
+    }
+
+    private async Task OnGlobalPttReleasedAsync()
+    {
+        if (!_hotkeyPttHeld)
+            return;
+        _hotkeyPttHeld = false;
+
+        // Stop sending mic audio; flush the accumulated Soniox utterance into one turn.
+        ApplyCallMicGate();
+        await _ws.SendVoiceCallFlushAsync().ConfigureAwait(true);
+        SetPttLive(false);
+        if (PttHintText is not null)
+            PttHintText.Text = "Hotkey released — finishing utterance…";
     }
 
     private async Task RefreshVoiceStatusAsync()
@@ -1113,7 +1260,10 @@ public partial class MainWindow
                 if (string.Equals(inboundRole, "user", StringComparison.OrdinalIgnoreCase))
                     AppendInboundUser(frame);
                 else
+                {
+                    NoteVoiceLlmDone();
                     AppendOrUpdateAssistant(frame, finalize: true);
+                }
                 break;
             case SoulCoreFrameTypes.Error:
                 SetTyping(false);
@@ -1132,8 +1282,65 @@ public partial class MainWindow
             case SoulCoreFrameTypes.VoiceTranscript:
                 ApplyVoiceTranscript(frame);
                 break;
+            case SoulCoreFrameTypes.FailsafeEvent:
+                ApplyFailsafeEventFrame(frame);
+                break;
             default:
                 break;
+        }
+    }
+
+    private void ApplyFailsafeEventFrame(SoulCoreFrame frame)
+    {
+        var tripped = false;
+        if (frame.Payload is JsonElement el && el.ValueKind == JsonValueKind.Object)
+        {
+            if (el.TryGetProperty("tripped", out var t)
+                && (t.ValueKind == JsonValueKind.True || t.ValueKind == JsonValueKind.False))
+            {
+                tripped = t.GetBoolean();
+            }
+
+            string? reason = null;
+            if (el.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String)
+                reason = r.GetString();
+            if (el.TryGetProperty("hotkey", out var hk) && hk.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(hk.GetString()))
+            {
+                _failsafeHotkeyLabel = hk.GetString()!.Trim();
+            }
+
+            ApplyFailsafeStatus(new FailsafeStatusSnapshot
+            {
+                Reachable = true,
+                Tripped = tripped,
+                Reason = reason,
+                Hotkey = _failsafeHotkeyLabel,
+                CornerKillEnabled = true,
+                CornerDwellMs = 600,
+            });
+        }
+        else
+        {
+            ApplyFailsafeStatus(new FailsafeStatusSnapshot
+            {
+                Reachable = true,
+                Tripped = true,
+                Hotkey = _failsafeHotkeyLabel,
+            });
+        }
+
+        if (tripped)
+        {
+            try { _callPlayer.Stop(); } catch { /* ignore */ }
+            ApplyCallMicGate();
+            AppendSystemNotice($"Failsafe tripped — computer control disabled ({_failsafeHotkeyLabel}).");
+            _performanceLog.Add($"Failsafe tripped at {DateTimeOffset.Now:HH:mm:ss}");
+        }
+        else
+        {
+            AppendSystemNotice("Failsafe cleared — computer control may be re-enabled.");
+            _performanceLog.Add($"Failsafe reset at {DateTimeOffset.Now:HH:mm:ss}");
         }
     }
 
@@ -1177,6 +1384,7 @@ public partial class MainWindow
 
         _callMic.ChunkReady -= OnCallMicChunk;
         _callMic.ChunkReady += OnCallMicChunk;
+        ApplyCallMicGate();
         _callMic.Start();
     }
 
@@ -1188,6 +1396,8 @@ public partial class MainWindow
         if (_callActive)
             await _ws.SendVoiceCallEndAsync().ConfigureAwait(true);
         _callActive = false;
+        _hotkeyOwnedCall = false;
+        _playbackDrainTimer?.Stop();
         SetCallPhase(CallPhase.None);
         CallSphere?.SetSpeaking(false);
     }
@@ -1203,9 +1413,55 @@ public partial class MainWindow
     {
         var speaking = ReadPayloadBool(frame, "speaking") == true;
         var level = ReadPayloadDouble(frame, "level") ?? (speaking ? 0.55 : 0.1);
+        _sheSpeaking = speaking;
+        ApplyCallMicGate();
+        if (!speaking)
+            StartPlaybackDrainWatch();
         CallSphere?.SetSpeaking(speaking, level);
         if (CallStatusText is not null)
             CallStatusText.Text = speaking ? "Speaking…" : (_callActive ? "Listening…" : "");
+    }
+
+    /// <summary>
+    /// Hotkey-owned calls stay muted unless the chord is held. Hands-free calls
+    /// mute while Host TTS is streaming or local playback still has buffered PCM.
+    /// </summary>
+    private void ApplyCallMicGate()
+    {
+        if (!_callActive)
+            return;
+
+        if (_hotkeyOwnedCall)
+        {
+            _callMic.Muted = !_hotkeyPttHeld;
+            return;
+        }
+
+        if (_hotkeyPttHeld)
+        {
+            _callMic.Muted = false;
+            return;
+        }
+
+        _callMic.Muted = _sheSpeaking || _callPlayer.HasPendingPlayback;
+    }
+
+    private void StartPlaybackDrainWatch()
+    {
+        if (!_callActive || _hotkeyOwnedCall)
+            return;
+
+        _playbackDrainTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _playbackDrainTimer.Tick -= OnPlaybackDrainTick;
+        _playbackDrainTimer.Tick += OnPlaybackDrainTick;
+        _playbackDrainTimer.Start();
+    }
+
+    private void OnPlaybackDrainTick(object? sender, EventArgs e)
+    {
+        ApplyCallMicGate();
+        if (!_callPlayer.HasPendingPlayback)
+            _playbackDrainTimer?.Stop();
     }
 
     private void ApplyVoiceAudio(SoulCoreFrame frame)
@@ -1218,6 +1474,7 @@ public partial class MainWindow
             try
             {
                 var pcm = Convert.FromBase64String(b64);
+                NoteVoiceFirstTtsByte();
                 _callPlayer.EnsureFormat(rate);
                 _callPlayer.AddPcm(pcm);
                 CallSphere?.SetSpeaking(true, 0.7);
@@ -1241,8 +1498,54 @@ public partial class MainWindow
             CallTranscriptPreview.Text = text;
         if (final && _callActive)
         {
+            NoteVoiceSttFinal();
             // Final user utterance → chat.send so Victoria answers over Call TTS stream.
             _ = SendChatFromCallAsync(text);
+        }
+    }
+
+    private void NoteVoiceSttFinal()
+    {
+        _voiceSttFinalAt = DateTimeOffset.UtcNow;
+        _voiceLlmDoneAt = null;
+        _voiceFirstTtsLogged = false;
+        _performanceLog.Add("VoicePath · STT final");
+    }
+
+    private void NoteVoiceLlmDone()
+    {
+        if (_voiceSttFinalAt is null && !_callActive)
+            return;
+        _voiceLlmDoneAt = DateTimeOffset.UtcNow;
+        if (_voiceSttFinalAt is { } stt)
+        {
+            var ms = (_voiceLlmDoneAt.Value - stt).TotalMilliseconds;
+            _performanceLog.Add($"VoicePath · LLM done ({ms:0} ms since STT final)");
+        }
+        else
+        {
+            _performanceLog.Add("VoicePath · LLM done");
+        }
+    }
+
+    private void NoteVoiceFirstTtsByte()
+    {
+        if (_voiceFirstTtsLogged)
+            return;
+        _voiceFirstTtsLogged = true;
+        var now = DateTimeOffset.UtcNow;
+        if (_voiceLlmDoneAt is { } llm)
+        {
+            var sinceLlm = (now - llm).TotalMilliseconds;
+            var sinceStt = _voiceSttFinalAt is { } stt ? (now - stt).TotalMilliseconds : (double?)null;
+            _performanceLog.Add(
+                sinceStt is null
+                    ? $"VoicePath · first TTS byte ({sinceLlm:0} ms since LLM)"
+                    : $"VoicePath · first TTS byte ({sinceLlm:0} ms since LLM, {sinceStt:0} ms since STT)");
+        }
+        else
+        {
+            _performanceLog.Add("VoicePath · first TTS byte");
         }
     }
 

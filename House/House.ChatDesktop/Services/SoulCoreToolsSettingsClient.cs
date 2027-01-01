@@ -12,6 +12,7 @@ public sealed class ToolsAccessSnapshot
     public bool AllowDesktopCapture { get; init; }
     public bool AllowBrowserCapture { get; init; }
     public bool AllowComputerControl { get; init; }
+    public bool FailsafeTripped { get; init; }
     public bool SoftCursorRestore { get; init; } = true;
     public bool VmEmbedPane { get; init; } = true;
     public bool AllowMt4Read { get; init; }
@@ -175,6 +176,7 @@ public sealed class SoulCoreToolsSettingsClient : IDisposable
         AllowDesktopCapture = dto?.AllowDesktopCapture ?? false,
         AllowBrowserCapture = dto?.AllowBrowserCapture ?? false,
         AllowComputerControl = dto?.AllowComputerControl ?? false,
+        FailsafeTripped = dto?.FailsafeTripped ?? false,
         SoftCursorRestore = dto?.SoftCursorRestore ?? true,
         VmEmbedPane = dto?.VmEmbedPane ?? true,
         AllowMt4Read = dto?.AllowMt4Read ?? false,
@@ -204,6 +206,9 @@ public sealed class SoulCoreToolsSettingsClient : IDisposable
 
         [JsonPropertyName("allowComputerControl")]
         public bool AllowComputerControl { get; set; }
+
+        [JsonPropertyName("failsafeTripped")]
+        public bool FailsafeTripped { get; set; }
 
         [JsonPropertyName("softCursorRestore")]
         public bool SoftCursorRestore { get; set; }

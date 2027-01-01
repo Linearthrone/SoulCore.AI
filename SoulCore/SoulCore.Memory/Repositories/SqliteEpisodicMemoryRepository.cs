@@ -188,22 +188,42 @@ public async Task<long> CountEpisodicAsync(CancellationToken cancellationToken =
         }, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(
+    public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedAsync(
         int limit,
         CancellationToken cancellationToken = default)
+        => RecallRecentDatedCoreAsync(limit, includeSelfReflections: false, cancellationToken);
+
+    public Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedForLoopAsync(
+        int limit,
+        CancellationToken cancellationToken = default)
+        => RecallRecentDatedCoreAsync(limit, includeSelfReflections: true, cancellationToken);
+
+    private async Task<IReadOnlyList<MemoryRecallLine>> RecallRecentDatedCoreAsync(
+        int limit,
+        bool includeSelfReflections,
+        CancellationToken cancellationToken)
     {
         if (limit <= 0)
             return Array.Empty<MemoryRecallLine>();
         return await _session.RunDbAsync(async ct =>
         {
         await using var cmd = _session.Connection.CreateCommand();
-        cmd.CommandText =
-            """
-            SELECT content, occurred_at FROM episodic_memories
-            WHERE is_quarantined = 0
-            ORDER BY occurred_at DESC, id DESC
-            LIMIT $limit;
-            """;
+        // Chat/SMS/[Focus]/timeline omit SoulLoop reflections so they stop flooding recency.
+        // SoulLoop itself reads through RecallRecentDatedForLoopAsync when it wants them.
+        cmd.CommandText = includeSelfReflections
+            ? """
+              SELECT content, occurred_at FROM episodic_memories
+              WHERE is_quarantined = 0
+              ORDER BY occurred_at DESC, id DESC
+              LIMIT $limit;
+              """
+            : $"""
+              SELECT content, occurred_at FROM episodic_memories
+              WHERE is_quarantined = 0
+                AND {MemorySourceNormalizer.ExcludeSelfReflectionSql()}
+              ORDER BY occurred_at DESC, id DESC
+              LIMIT $limit;
+              """;
         cmd.Parameters.AddWithValue("$limit", limit);
 
         var list = new List<MemoryRecallLine>();

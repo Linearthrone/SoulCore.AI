@@ -41,6 +41,7 @@ public sealed class SmsInboundService : ISmsInboundService
     private readonly IToolRegistry? _tools;
     private readonly IVictoriaResearchStore? _research;
     private readonly IVictoriaMindBlockBuilder? _mindBlock;
+    private readonly HostBindOptions _host;
     private readonly ILogger<SmsInboundService> _logger;
 
     public SmsInboundService(
@@ -60,7 +61,8 @@ public sealed class SmsInboundService : ISmsInboundService
         ILeisureSession? leisure = null,
         IToolRegistry? toolRegistry = null,
         IVictoriaResearchStore? research = null,
-        IVictoriaMindBlockBuilder? mindBlock = null)
+        IVictoriaMindBlockBuilder? mindBlock = null,
+        IOptions<HostBindOptions>? host = null)
     {
         _sms = sms?.Value ?? throw new ArgumentNullException(nameof(sms));
         _inference = inference?.Value ?? throw new ArgumentNullException(nameof(inference));
@@ -79,6 +81,7 @@ public sealed class SmsInboundService : ISmsInboundService
         _tools = toolRegistry;
         _research = research;
         _mindBlock = mindBlock;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     public async Task<SmsInboundResult> HandleAsync(
@@ -205,7 +208,31 @@ public sealed class SmsInboundService : ISmsInboundService
 
             // PROP-20.5: when a registry is wired, always run the filtered tool loop.
             var useTools = _tools is not null;
-            var preamble = BuildSmsPreamble(memories, useTools, mindBlock);
+            DateTimeOffset? lastHuman = null;
+            if (_transcript is not null)
+            {
+                try
+                {
+                    lastHuman = await _transcript
+                        .GetNewestHumanContactUtcAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "SMS newest human contact lookup failed");
+                }
+            }
+
+            var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+            var utcNow = DateTimeOffset.UtcNow;
+            var nowBlock = NowClock.BuildNowBlock(utcNow, zone, lastHuman, _host.TimeZoneId);
+            var preamble = BuildSmsPreamble(
+                memories,
+                useTools,
+                mindBlock,
+                utcNow,
+                nowBlock: nowBlock,
+                timeZone: zone);
 
             // Images are never tool arguments — caption/note only (SEC MMS≠tools).
             var modelPrompt = string.IsNullOrWhiteSpace(mediaId)
@@ -505,8 +532,12 @@ public sealed class SmsInboundService : ISmsInboundService
         IReadOnlyList<MemoryRecallLine> recentMemories,
         bool useToolLoop = false,
         string? mindBlock = null,
-        DateTimeOffset? utcNow = null)
+        DateTimeOffset? utcNow = null,
+        string? nowBlock = null,
+        TimeZoneInfo? timeZone = null)
     {
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? NowClock.ResolveTimeZone(null);
         var sb = new System.Text.StringBuilder();
         sb.Append(
             "You are Victoria — the same person as on Presence/desk chat, texting Kayleigh. " +
@@ -532,6 +563,9 @@ public sealed class SmsInboundService : ISmsInboundService
             sb.Append("Do not call tools, open apps, or invent function calls.\n");
         }
 
+        if (!string.IsNullOrWhiteSpace(nowBlock))
+            sb.Append(nowBlock.TrimEnd()).Append('\n');
+
         // Soft-depend 20.4: same mind voice as desk when available. Private journals never ride here.
         if (!string.IsNullOrWhiteSpace(mindBlock))
         {
@@ -546,9 +580,10 @@ public sealed class SmsInboundService : ISmsInboundService
             var (memoryBlock, _) = MemoryTape.BuildMemoryBlock(
                 MemoryTape.StripUntrusted(recentMemories),
                 budget: smsMemoryCharBudget,
-                utcNow: utcNow,
+                utcNow: now,
                 linePrefix: "- ",
-                maxLines: SmsMemoryRecallLimit);
+                maxLines: SmsMemoryRecallLimit,
+                timeZone: zone);
             if (!string.IsNullOrEmpty(memoryBlock))
                 sb.Append(MemorySteeringGuidance.AppendToPreamble(memoryBlock)).Append('\n');
         }

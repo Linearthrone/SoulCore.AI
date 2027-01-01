@@ -65,7 +65,9 @@ public class ChatWebSocketHandlerToolLoopTests
         IMemoryStore? memory = null,
         IToolsAccessSettings? toolsAccess = null,
         IChatTranscriptStore? transcript = null,
-        SoulCore.Host.Companion.ICompanionMediaService? media = null)
+        SoulCore.Host.Companion.ICompanionMediaService? media = null,
+        SoulCore.Host.Loop.WorkTurnGate? turnGate = null,
+        VoiceCallHandler? voiceCall = null)
     {
         emotion ??= new StubEmotionState();
         memory ??= new StubMemoryStore();
@@ -101,6 +103,17 @@ public class ChatWebSocketHandlerToolLoopTests
             driftWatcher,
             loggerFactory.CreateLogger<ChatPostEffectsHandler>());
 
+        var voiceOpts = Options.Create(new SoulCore.Config.VoiceOptions
+        {
+            Enabled = true,
+            ApiKey = "test-key"
+        });
+        voiceCall ??= new VoiceCallHandler(
+            new StubRealtimeSttFactory(),
+            voiceOpts,
+            loggerFactory.CreateLogger<VoiceCallHandler>(),
+            turnGate: turnGate);
+
         var chatSend = new ChatSendHandler(
             inference,
             memory,
@@ -116,7 +129,9 @@ public class ChatWebSocketHandlerToolLoopTests
             tools,
             loggerFactory.CreateLogger<ChatSendHandler>(),
             transcript: transcript,
-            media: media);
+            media: media,
+            turnGate: turnGate,
+            voiceCall: voiceCall);
 
         var emotionCorrect = new EmotionCorrectHandler(
             emotion,
@@ -127,12 +142,6 @@ public class ChatWebSocketHandlerToolLoopTests
         var loopTick = new LoopTickHandler(
             soulLoop,
             loggerFactory.CreateLogger<LoopTickHandler>());
-
-        var voiceOpts = Options.Create(new SoulCore.Config.VoiceOptions { Enabled = false });
-        var voiceCall = new VoiceCallHandler(
-            new NullRealtimeSttFactory(),
-            voiceOpts,
-            loggerFactory.CreateLogger<VoiceCallHandler>());
 
         var runner = new ChatWebSocketSessionRunner(
             hub,
@@ -146,18 +155,33 @@ public class ChatWebSocketHandlerToolLoopTests
         return new ChatWebSocketHandler(runner);
     }
 
-    private sealed class NullRealtimeSttFactory : SoulCore.Host.Voice.IRealtimeSttSessionFactory
+    private sealed class StubRealtimeSttFactory : SoulCore.Host.Voice.IRealtimeSttSessionFactory
     {
         public Task<SoulCore.Host.Voice.IRealtimeSttSession> StartAsync(
             Func<string, bool, CancellationToken, Task> onTranscript,
             CancellationToken cancellationToken = default)
-            => throw new NotSupportedException("STT not used in tool-loop unit tests");
+            => Task.FromResult<SoulCore.Host.Voice.IRealtimeSttSession>(new StubRealtimeSttSession());
+    }
+
+    private sealed class StubRealtimeSttSession : SoulCore.Host.Voice.IRealtimeSttSession
+    {
+        public Task SendAudioAsync(ReadOnlyMemory<byte> pcmOrEncoded, CancellationToken cancellationToken = default)
+            => Task.CompletedTask;
+
+        public Task FinishAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task FlushUtteranceAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static string ChatSendFrame(string text, string? sessionId = null) =>
         sessionId is null
             ? SoulCoreFrame.Create(SoulCoreFrameTypes.ChatSend, new { text }).ToJson()
             : SoulCoreFrame.Create(SoulCoreFrameTypes.ChatSend, new { text, sessionId }).ToJson();
+
+    private static string VoiceCallStartFrame() =>
+        SoulCoreFrame.Create(SoulCoreFrameTypes.VoiceCallStart, new { }).ToJson();
 
     private static List<SoulCoreFrame> ParseOutboundFrames(List<string> rawFrames)
     {
@@ -839,10 +863,143 @@ public class ChatWebSocketHandlerToolLoopTests
         var done = frames.FirstOrDefault(f => f.Type == SoulCoreFrameTypes.ChatDone);
         Assert.NotNull(done);
         Assert.Equal("Hello.", done!.Payload?.GetProperty("text").GetString());
-        Assert.True(requestCts.IsCancellationRequested, "episodic write should have aborted request CT");
+        // Speak starts before bookkeeping; a cancelled request CT must not block it.
         Assert.Single(unreal.SpeakCalls);
         Assert.Equal("Hello.", unreal.SpeakCalls[0]);
         Assert.False(unreal.IsConnected, "UE connected must not be required for SpeakAsync attempt");
+
+        // Background episodic write still fires and may cancel the request CT after speak.
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (!requestCts.IsCancellationRequested && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
+        Assert.True(requestCts.IsCancellationRequested, "background episodic write should still abort request CT");
+    }
+
+    /// <summary>
+    /// Call body/emotion effects run under the turn's work token (not after gate release).
+    /// Interrupt mid-loco must skip completing movement from the superseded turn.
+    /// </summary>
+    [Fact]
+    public async Task CallPostEffects_Skipped_WhenTurnInterruptedBeforeLocoCompletes()
+    {
+        var turnGate = new SoulCore.Host.Loop.WorkTurnGate();
+        var unreal = new InterruptOnLocoUnrealVerbClient(turnGate);
+        var inference = new ScriptedInferenceClient
+        {
+            CompleteWithToolsReply = "On my way."
+        };
+        var handler = MakeHandler(
+            inference,
+            new ToolRegistry(Array.Empty<ITool>()),
+            unreal,
+            MakeChatOptions(useToolLoop: true),
+            turnGate: turnGate);
+
+        var inbound = new[]
+        {
+            Encoding.UTF8.GetBytes(VoiceCallStartFrame()),
+            Encoding.UTF8.GetBytes(ChatSendFrame("walk forward please")),
+            Array.Empty<byte>()
+        };
+        var socket = new FakeWebSocket(inbound);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await handler.RunAsync(socket, cts.Token);
+
+        await unreal.LocoEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.Equal(0, unreal.LocoCompleted);
+        Assert.Empty(unreal.LocoCalls);
+    }
+
+    /// <summary>
+    /// Without interrupt, Call still applies keyword loco (speak stays on the early stream path).
+    /// </summary>
+    [Fact]
+    public async Task CallPostEffects_ApplyLoco_WhenTurnNotInterrupted()
+    {
+        var turnGate = new SoulCore.Host.Loop.WorkTurnGate();
+        var unreal = new RecordingUnrealVerbClient();
+        var inference = new ScriptedInferenceClient
+        {
+            CompleteWithToolsReply = "Heading over."
+        };
+        var handler = MakeHandler(
+            inference,
+            new ToolRegistry(Array.Empty<ITool>()),
+            unreal,
+            MakeChatOptions(useToolLoop: true),
+            turnGate: turnGate);
+
+        var inbound = new[]
+        {
+            Encoding.UTF8.GetBytes(VoiceCallStartFrame()),
+            Encoding.UTF8.GetBytes(ChatSendFrame("walk forward please")),
+            Array.Empty<byte>()
+        };
+        var socket = new FakeWebSocket(inbound);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await handler.RunAsync(socket, cts.Token);
+
+        Assert.Single(unreal.LocoCalls);
+        Assert.Empty(unreal.SpeakCalls);
+    }
+
+    /// <summary>
+    /// Stub Call replies still get non-speech post-effects (outside the usedStub bookkeeping guard).
+    /// </summary>
+    [Fact]
+    public async Task CallPostEffects_ApplyLoco_ForStubReply()
+    {
+        var turnGate = new SoulCore.Host.Loop.WorkTurnGate();
+        var unreal = new RecordingUnrealVerbClient();
+        var inference = new ThrowingInferenceClient();
+        var handler = MakeHandler(
+            inference,
+            new ToolRegistry(Array.Empty<ITool>()),
+            unreal,
+            new ChatWsOptions
+            {
+                Path = "/ws",
+                StubWhenModelDown = true,
+                UseToolLoop = true
+            },
+            turnGate: turnGate);
+
+        var inbound = new[]
+        {
+            Encoding.UTF8.GetBytes(VoiceCallStartFrame()),
+            Encoding.UTF8.GetBytes(ChatSendFrame("walk forward please")),
+            Array.Empty<byte>()
+        };
+        var socket = new FakeWebSocket(inbound);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        await handler.RunAsync(socket, cts.Token);
+
+        Assert.Single(unreal.LocoCalls);
+    }
+
+    [Fact]
+    public async Task CallPostEffects_HonorsCancellationToken_WhenAudibleSpeakFalse()
+    {
+        var unreal = new RecordingUnrealVerbClient();
+        var postEffects = new ChatPostEffectsHandler(
+            new StubEmotionState(),
+            unreal,
+            new DriftWatcher(15),
+            new LoggerFactory().CreateLogger<ChatPostEffectsHandler>());
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            postEffects.ApplyAsync(
+                "walk forward",
+                "ok",
+                new HashSet<string>(StringComparer.Ordinal),
+                cts.Token,
+                audibleSpeak: false));
+
+        Assert.Empty(unreal.LocoCalls);
+        Assert.Empty(unreal.SpeakCalls);
     }
 
     // ---------------------------------------------------------------------
@@ -906,6 +1063,10 @@ public class ChatWebSocketHandlerToolLoopTests
             m => m.Role == "assistant" && (m.Content ?? "").Contains("Tree Stories", StringComparison.Ordinal));
         Assert.False(inference.CompleteAsyncCalled);
 
+        // Episodic write is backgrounded after speak — wait briefly for it.
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (memory.Written.Count == 0 && DateTime.UtcNow < deadline)
+            await Task.Delay(20);
         var episode = Assert.Single(memory.Written);
         Assert.Contains("Kayleigh said: continue the lesson", episode, StringComparison.Ordinal);
         Assert.Contains("I replied: Continuing from the video.", episode, StringComparison.Ordinal);
@@ -1062,6 +1223,77 @@ public class ChatWebSocketHandlerToolLoopTests
 
         public Task<bool> StopAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(true);
+    }
+
+    /// <summary>
+    /// Simulates barge-in / stop by interrupting the turn gate as soon as loco is entered.
+    /// </summary>
+    private sealed class InterruptOnLocoUnrealVerbClient : IUnrealVerbClient
+    {
+        private readonly SoulCore.Host.Loop.WorkTurnGate _turnGate;
+
+        public InterruptOnLocoUnrealVerbClient(SoulCore.Host.Loop.WorkTurnGate turnGate) =>
+            _turnGate = turnGate;
+
+        public TaskCompletionSource LocoEntered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int LocoCompleted;
+        public List<object> LocoCalls { get; } = new();
+
+        public bool IsConnected => true;
+        public string TargetUrl => "ws://test";
+
+        public Task EnsureConnectedAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<bool> SetEmotionAsync(object emotionPayload, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> SpeakAsync(string text, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> SpeakAsync(object speakPayload, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> PlayAnimationAsync(string animationName, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> LocoAsync(object locoPayload, CancellationToken cancellationToken = default)
+        {
+            LocoEntered.TrySetResult();
+            _turnGate.Interrupt();
+            cancellationToken.ThrowIfCancellationRequested();
+            LocoCalls.Add(locoPayload);
+            Interlocked.Increment(ref LocoCompleted);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> LookAsync(object lookPayload, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> MoveToAsync(object moveToPayload, CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<bool> StopAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+    }
+
+    private sealed class ThrowingInferenceClient : IInferenceClient
+    {
+        public Task<string> CompleteAsync(
+            string prompt,
+            string? systemPreamble = null,
+            CancellationToken cancellationToken = default,
+            int? maxTokens = null)
+            => throw new InvalidOperationException("model down");
+
+        public Task<string> CompleteWithToolsAsync(
+            IReadOnlyList<ChatMessage> messages,
+            IReadOnlyList<ToolDefinition> tools,
+            IToolRegistry registry,
+            CancellationToken cancellationToken = default,
+            ToolLoopOptions? loopOptions = null)
+            => throw new InvalidOperationException("model down");
     }
 
     /// <summary>
@@ -1255,7 +1487,7 @@ public class ChatWebSocketHandlerToolLoopTests
         {
             if (_inbound.Count == 0)
             {
-                _state = WebSocketState.CloseReceived;
+                // Stay Open until the server CloseAsync so in-flight chat.send can still reply.
                 return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
             }
 
@@ -1263,7 +1495,8 @@ public class ChatWebSocketHandlerToolLoopTests
             if (msg.Length == 0)
             {
                 // Sentinel: signal close so RunAsync exits its receive loop.
-                _state = WebSocketState.CloseReceived;
+                // Leave State Open — a real client close handshake does not drop the socket
+                // until the server answers, and chat.send now finishes after this receive.
                 return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Close, true));
             }
 

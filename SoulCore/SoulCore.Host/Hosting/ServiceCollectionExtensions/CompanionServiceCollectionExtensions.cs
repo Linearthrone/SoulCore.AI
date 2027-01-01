@@ -55,7 +55,8 @@ internal static class CompanionServiceCollectionExtensions
             leisure: sp.GetService<ILeisureSession>(),
             toolRegistry: sp.GetService<IToolRegistry>(),
             research: sp.GetService<IVictoriaResearchStore>(),
-            mindBlock: sp.GetService<IVictoriaMindBlockBuilder>()));
+            mindBlock: sp.GetService<IVictoriaMindBlockBuilder>(),
+            host: sp.GetService<IOptions<HostBindOptions>>()));
         services.AddSingleton<ITool, SendScreenshotMmsTool>();
         services.AddHttpClient("sms-outbound-webhook");
         services.AddSingleton<PrivateJournalKeeper>();
@@ -91,6 +92,8 @@ internal static class CompanionServiceCollectionExtensions
         services.AddSingleton<LoopTickHandler>();
         services.AddSingleton<ChatWebSocketSessionRunner>();
         services.AddSingleton<ChatWebSocketHandler>();
+        services.AddSingleton<SoulCore.Host.Failsafe.FailsafeTripCoordinator>();
+        services.AddHostedService<SoulCore.Host.Failsafe.FailsafeWatchdogHostedService>();
 
         if (unrealOptions.Enabled)
         {

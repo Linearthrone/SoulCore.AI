@@ -69,7 +69,7 @@ public sealed class DesktopDragTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
 
         if (args.ValueKind != JsonValueKind.Object)
             return new ToolResult(false, "error: desktop_drag expects a JSON object with x1,y1,x2,y2.", null);

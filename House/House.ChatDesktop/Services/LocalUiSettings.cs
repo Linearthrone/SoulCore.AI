@@ -95,6 +95,12 @@ public sealed class LocalUiSettings
     public string? LastPresenceSeenAtUtc { get; set; }
 
     /// <summary>
+    /// Global hold-to-talk chord (modifier-only). Default <c>Ctrl+Alt</c>.
+    /// Windows WH_KEYBOARD_LL; ignored on other OS.
+    /// </summary>
+    public string PushToTalkHotkey { get; set; } = "Ctrl+Alt";
+
+    /// <summary>
     /// TASK-20261220-235: latest growth ledger id the operator has opened V/Bond for.
     /// 0 means none recorded yet.
     /// </summary>

@@ -41,6 +41,16 @@ public sealed class CallAudioPlayer : IDisposable
         }
     }
 
+    /// <summary>True while PCM is still queued for local playback.</summary>
+    public bool HasPendingPlayback
+    {
+        get
+        {
+            lock (_gate)
+                return _buffer is { BufferedBytes: > 0 };
+        }
+    }
+
     public void Stop()
     {
         lock (_gate)

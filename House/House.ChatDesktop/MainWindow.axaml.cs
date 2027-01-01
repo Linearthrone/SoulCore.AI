@@ -24,7 +24,10 @@ public partial class MainWindow : Window
     private readonly SoulCoreTaskClient _taskClient = new();
     private readonly SoulCoreWsClient _ws = new();
     private readonly SoulCoreToolsSettingsClient _toolsSettings = new();
+    private readonly SoulCoreFailsafeClient _failsafe = new();
     private readonly SoulCoreEmailSettingsClient _emailSettings = new();
+    private string _failsafeHotkeyLabel = "Ctrl+Alt+Pause";
+    private bool _failsafeTripped;
     private readonly SoulCoreIdentitySettingsClient _identitySettings = new();
     private readonly SoulCoreActivitiesClient _activities = new();
     private readonly SoulCoreDesktopViewClient _desktopView = new();
@@ -38,7 +41,18 @@ public partial class MainWindow : Window
     private readonly PushToTalkRecorder _ptt = new();
     private readonly CallMicStreamer _callMic = new();
     private readonly CallAudioPlayer _callPlayer = new();
+    private readonly GlobalPushToTalkHotkey _globalPtt = new();
     private bool _callActive;
+    /// <summary>Hold-to-talk via global hotkey (streaming Call path).</summary>
+    private bool _hotkeyPttHeld;
+    /// <summary>Call was started by the global hotkey — mute whenever the chord is up.</summary>
+    private bool _hotkeyOwnedCall;
+    private bool _sheSpeaking;
+    private DispatcherTimer? _playbackDrainTimer;
+    /// <summary>Voice-path timing: STT final → LLM done → first TTS byte.</summary>
+    private DateTimeOffset? _voiceSttFinalAt;
+    private DateTimeOffset? _voiceLlmDoneAt;
+    private bool _voiceFirstTtsLogged;
 
     private bool _pttBusy;
     private bool _toolsAccessHydrating;
@@ -141,6 +155,7 @@ public partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             WirePushToTalk();
+            WireGlobalPushToTalkHotkey();
             await RefreshVoiceStatusAsync();
         };
 
@@ -181,6 +196,9 @@ public partial class MainWindow : Window
             _pollTimer.Stop();
             _desktopViewTimer.Stop();
             _browserViewTimer.Stop();
+            try { _globalPtt.Dispose(); } catch { /* ignore */ }
+            try { _callMic.Dispose(); } catch { /* ignore */ }
+            try { _callPlayer.Dispose(); } catch { /* ignore */ }
             CloseHerScreenOverlay();
             DisposeGlassShell();
             await _ws.DisposeAsync();

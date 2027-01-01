@@ -30,7 +30,7 @@ public sealed class GuestListDirTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         var path = ReadString(args, "path") ?? "";
         return DesktopToolGate.FromBackend(await _workspace.ListAsync(path, ct).ConfigureAwait(false));
     }
@@ -70,7 +70,7 @@ public sealed class GuestReadFileTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         var path = GuestListDirTool.ReadString(args, "path");
         if (string.IsNullOrWhiteSpace(path))
             return new ToolResult(false, "error: guest_read_file requires 'path'.", null);
@@ -108,7 +108,7 @@ public sealed class GuestWriteFileTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         var path = GuestListDirTool.ReadString(args, "path");
         if (string.IsNullOrWhiteSpace(path))
             return new ToolResult(false, "error: guest_write_file requires 'path'.", null);
@@ -158,7 +158,7 @@ public sealed class GuestShellTool : ITool
     public async Task<ToolResult> ExecuteAsync(JsonElement args, CancellationToken ct = default)
     {
         if (!_gate.AllowComputerControl)
-            return DesktopToolGate.RefuseControl();
+            return DesktopToolGate.RefuseControl(_gate);
         var command = GuestListDirTool.ReadString(args, "command");
         if (string.IsNullOrWhiteSpace(command))
             return new ToolResult(false, "error: guest_shell requires 'command'.", null);

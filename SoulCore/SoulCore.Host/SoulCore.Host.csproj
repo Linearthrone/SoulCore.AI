@@ -7,6 +7,11 @@
     <ProjectReference Include="..\SoulCore.Adapters.Ws\SoulCore.Adapters.Ws.csproj" />
     <ProjectReference Include="..\SoulCore.Config\SoulCore.Config.csproj" />
     <ProjectReference Include="..\SoulCore.Protocol\SoulCore.Protocol.csproj" />
+    <!-- Watchdog exe copied beside Host so FailsafeWatchdogHostedService can start it. -->
+    <ProjectReference Include="..\..\House\House.Failsafe\House.Failsafe.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+    </ProjectReference>
   </ItemGroup>
 
   <PropertyGroup>
@@ -31,5 +36,18 @@
       <CopyToOutputDirectory>Always</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+
+  <Target Name="CopyFailsafeWatchdog" AfterTargets="Build">
+    <PropertyGroup>
+      <_FailsafeOutDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\House\House.Failsafe\bin\$(Configuration)\net8.0\'))</_FailsafeOutDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_FailsafeFiles Include="$(_FailsafeOutDir)House.Failsafe.dll" />
+      <_FailsafeFiles Include="$(_FailsafeOutDir)House.Failsafe.exe" />
+      <_FailsafeFiles Include="$(_FailsafeOutDir)House.Failsafe.runtimeconfig.json" />
+      <_FailsafeFiles Include="$(_FailsafeOutDir)House.Failsafe.deps.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_FailsafeFiles)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="Exists('%(Identity)')" />
+  </Target>
 
 </Project>

@@ -68,4 +68,12 @@ public interface IChatTranscriptStore
     Task<long> GetLatestCursorAsync(
         string conversationId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Newest human (role=user) turn across all conversations — for [Now] / context-trait
+    /// freshness. Ignores assistant rows and episodic recall (including SoulLoop reflections).
+    /// </summary>
+    Task<DateTimeOffset?> GetNewestHumanContactUtcAsync(
+        CancellationToken cancellationToken = default)
+        => Task.FromResult<DateTimeOffset?>(null);
 }

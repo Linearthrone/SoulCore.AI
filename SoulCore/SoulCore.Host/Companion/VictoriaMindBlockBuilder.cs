@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Options;
+using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
@@ -16,19 +18,25 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
 {
     private readonly ICharter _charter;
     private readonly IMemoryStore? _memory;
+    private readonly IChatTranscriptStore? _transcript;
     private readonly IEmotionState? _emotion;
     private readonly IGrowthService? _growth;
+    private readonly HostBindOptions _host;
 
     public VictoriaMindBlockBuilder(
         ICharter charter,
         IMemoryStore? memory = null,
         IEmotionState? emotion = null,
-        IGrowthService? growth = null)
+        IGrowthService? growth = null,
+        IChatTranscriptStore? transcript = null,
+        IOptions<HostBindOptions>? host = null)
     {
         _charter = charter ?? throw new ArgumentNullException(nameof(charter));
         _memory = memory;
         _emotion = emotion;
         _growth = growth;
+        _transcript = transcript;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     /// <inheritdoc />
@@ -65,35 +73,85 @@ public sealed class VictoriaMindBlockBuilder : IVictoriaMindBlockBuilder
                 }
             }
 
-            return VictoriaMindBlock.Build(
+            var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+            var nowBlock = NowClock.BuildNowBlock(
+                DateTimeOffset.UtcNow,
+                zone,
+                newestContact,
+                _host.TimeZoneId);
+            var mind = VictoriaMindBlock.Build(
                 floors,
                 compassLines: compass,
                 contextTraits: context,
                 growthTraits: growth);
+            return nowBlock + mind;
         }
         catch
         {
             // Still emit resting Mid defaults so callers can speak as her.
-            return VictoriaMindBlock.Build(Array.Empty<VictoriaMindBlock.FloorLine>());
+            var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+            var nowBlock = NowClock.BuildNowBlock(
+                DateTimeOffset.UtcNow,
+                zone,
+                lastHumanContactUtc: null,
+                _host.TimeZoneId);
+            return nowBlock + VictoriaMindBlock.Build(Array.Empty<VictoriaMindBlock.FloorLine>());
         }
     }
 
     private async Task<DateTimeOffset?> ResolveNewestContactUtcAsync(CancellationToken cancellationToken)
     {
+        // Human contact comes from the durable transcript — never from recalled
+        // episodic lines (SoulLoop reflections used to look like "fresh contact").
+        if (_transcript is not null)
+        {
+            try
+            {
+                var fromTranscript = await _transcript
+                    .GetNewestHumanContactUtcAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (fromTranscript is not null)
+                    return fromTranscript;
+            }
+            catch
+            {
+                /* fall through to chat-source episodic */
+            }
+        }
+
         if (_memory is null)
             return null;
 
         try
         {
+            // RecallRecentDatedAsync already omits self-reflections; take the newest
+            // remaining chat/correction row as a soft fallback when the transcript is empty.
             var recent = await _memory
-                .RecallRecentDatedAsync(limit: 1, cancellationToken)
+                .RecallRecentDatedAsync(limit: 8, cancellationToken)
                 .ConfigureAwait(false);
-            return VictoriaMindBlock.NewestContactUtc(recent.Select(r => (string?)r.OccurredAt));
+            return VictoriaMindBlock.NewestContactUtc(
+                recent
+                    .Where(r => IsHumanContactEpisode(r.Content))
+                    .Select(r => (string?)r.OccurredAt));
         }
         catch
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// Chat/SMS episodic rows name Kayleigh; SoulLoop reflections and other self-notes do not.
+    /// </summary>
+    public static bool IsHumanContactEpisode(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content))
+            return false;
+        var text = content.Trim();
+        if (text.StartsWith("[Reflection]", StringComparison.OrdinalIgnoreCase))
+            return false;
+        return text.Contains("Kayleigh", StringComparison.OrdinalIgnoreCase)
+               || text.StartsWith("[SMS]", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<string?> ResolveEmotionLabelAsync(CancellationToken cancellationToken)

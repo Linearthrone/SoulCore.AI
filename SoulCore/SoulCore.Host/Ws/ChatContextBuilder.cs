@@ -1,8 +1,11 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using SoulCore.Config;
 using SoulCore.Core;
 using SoulCore.Core.Abstractions;
 using SoulCore.Core.Growth;
+using SoulCore.Host.Companion;
 using SoulCore.Host.Growth;
 using SoulCore.Host.Loop;
 using SoulCore.Inference.Clients;
@@ -45,11 +48,14 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     private readonly ICharter _charter;
     private readonly IEmotionState _emotion;
     private readonly IToolsAccessSettings _toolsAccess;
+    private readonly IFailsafeState? _failsafe;
     private readonly IVictoriaSopStore? _sops;
     private readonly IGrowthService? _growth;
     private readonly IVictoriaJournalStore? _journals;
     private readonly IVictoriaActivitiesLogStore? _activitiesLog;
     private readonly IFocusBoard? _focus;
+    private readonly IChatTranscriptStore? _transcript;
+    private readonly HostBindOptions _host;
     private readonly ILogger<ChatContextBuilder> _logger;
 
     public ChatContextBuilder(
@@ -63,19 +69,25 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IGrowthService? growth = null,
         IVictoriaJournalStore? journals = null,
         IVictoriaActivitiesLogStore? activitiesLog = null,
-        IFocusBoard? focus = null)
+        IFocusBoard? focus = null,
+        IChatTranscriptStore? transcript = null,
+        IOptions<HostBindOptions>? host = null,
+        IFailsafeState? failsafe = null)
     {
         _memory = memory ?? throw new ArgumentNullException(nameof(memory));
         _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
         _charter = charter ?? throw new ArgumentNullException(nameof(charter));
         _emotion = emotion ?? throw new ArgumentNullException(nameof(emotion));
         _toolsAccess = toolsAccess ?? throw new ArgumentNullException(nameof(toolsAccess));
+        _failsafe = failsafe;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _sops = sops;
         _growth = growth;
         _journals = journals;
         _activitiesLog = activitiesLog;
         _focus = focus;
+        _transcript = transcript;
+        _host = host?.Value ?? new HostBindOptions();
     }
 
     /// <inheritdoc />
@@ -111,8 +123,9 @@ public sealed class ChatContextBuilder : IChatContextBuilder
 
         // PROP-20.30: Host selects ≤3 context traits (tags + 24h fresh + flat-affect filter).
         // PROP-20.34: reuse label from the single emotion snapshot (no second GetAsync).
-        var newestContact = VictoriaMindBlock.NewestContactUtc(
-            datedMemories.Select(m => (string?)m.OccurredAt));
+        // Freshness uses the newest human transcript turn — not recalled episodic lines.
+        var newestContact = await ResolveNewestHumanContactUtcAsync(datedMemories, cancellationToken)
+            .ConfigureAwait(false);
         var contextTraits = VictoriaMindBlock.SelectContextTraits(
             userText,
             newestContact,
@@ -146,6 +159,9 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             emotionPreamble.Length);
 
         var focusBlock = await LoadFocusBlockAsync(cancellationToken).ConfigureAwait(false);
+        var zone = NowClock.ResolveTimeZone(_host.TimeZoneId);
+        var utcNow = DateTimeOffset.UtcNow;
+        var nowBlock = NowClock.BuildNowBlock(utcNow, zone, newestContact, _host.TimeZoneId);
         var preamble = BuildContextPreamble(
             floors,
             datedMemories,
@@ -154,7 +170,10 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             contextTraits,
             growthTraits,
             daybookLines,
-            focusBlock: focusBlock);
+            focusBlock: focusBlock,
+            utcNow: utcNow,
+            nowBlock: nowBlock,
+            timeZone: zone);
 
         if (WorkContinuation.IsLessonWork(userText))
         {
@@ -186,6 +205,18 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             preamble = HomeBodyGuidance.AppendToPreamble(preamble);
             preamble = ChiefArchitectGuidance.AppendToPreamble(preamble);
             preamble = EmailGuidance.AppendToPreamble(preamble);
+
+            var failsafeNotice = _failsafe?.ConsumePromptNotice();
+            if (string.IsNullOrWhiteSpace(failsafeNotice) && _failsafe?.IsTripped == true)
+            {
+                failsafeNotice =
+                    "[Failsafe]\nComputer control is OFF (failsafe). Do not call desktop_* / browser_* control tools until Kayleigh re-enables it.";
+            }
+
+            if (!string.IsNullOrWhiteSpace(failsafeNotice))
+                preamble = string.IsNullOrWhiteSpace(preamble)
+                    ? failsafeNotice
+                    : failsafeNotice + "\n\n" + preamble.TrimStart();
         }
 
         return new ChatContext(preamble, identityAnchors, recentMemories, emotionPreamble);
@@ -207,11 +238,15 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         IReadOnlyList<GrowthTraitLine>? growthTraits = null,
         IReadOnlyList<DaybookTape.DaybookLine>? daybookLines = null,
         DateTimeOffset? utcNow = null,
-        string? focusBlock = null)
+        string? focusBlock = null,
+        string? nowBlock = null,
+        TimeZoneInfo? timeZone = null)
     {
         ArgumentNullException.ThrowIfNull(emotionPreamble);
 
         var safeMemories = MemoryTape.StripUntrusted(recentMemories);
+        var now = utcNow ?? DateTimeOffset.UtcNow;
+        var zone = timeZone ?? NowClock.ResolveTimeZone(null);
 
         var identityBlock = BuildIdentityBlock();
         var mindBlock = VictoriaMindBlock.Build(
@@ -219,7 +254,8 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             compassLines: compassLines,
             contextTraits: contextTraits,
             growthTraits: growthTraits);
-        var identityMind = identityBlock + mindBlock;
+        var clock = string.IsNullOrWhiteSpace(nowBlock) ? "" : nowBlock.TrimEnd() + "\n\n";
+        var identityMind = identityBlock + clock + mindBlock;
         var focus = string.IsNullOrWhiteSpace(focusBlock) ? "" : "\n\n" + focusBlock.Trim();
 
         // Reserve room for memory steering so it stays with [Memory], not after emotion.
@@ -232,13 +268,14 @@ public sealed class ChatContextBuilder : IChatContextBuilder
         var (daybookBlock, _) = DaybookTape.BuildDaybookBlock(
             daybookLines ?? Array.Empty<DaybookTape.DaybookLine>(),
             daybookBudget,
-            utcNow);
+            now);
         remaining -= daybookBlock.Length;
 
-        var (memoryBlock, droppedMemoryCount) = BuildMemoryBlock(
+        var (memoryBlock, droppedMemoryCount) = MemoryTape.BuildMemoryBlock(
             safeMemories,
             Math.Max(0, remaining),
-            utcNow);
+            now,
+            timeZone: zone);
 
         if (droppedMemoryCount > 0)
             memoryBlock += $"\n({droppedMemoryCount} older memories truncated)";
@@ -371,6 +408,35 @@ public sealed class ChatContextBuilder : IChatContextBuilder
             _logger.LogDebug(ex, "Focus board load failed; chat continues without it");
             return string.Empty;
         }
+    }
+
+    private async Task<DateTimeOffset?> ResolveNewestHumanContactUtcAsync(
+        IReadOnlyList<MemoryRecallLine> datedMemories,
+        CancellationToken cancellationToken)
+    {
+        if (_transcript is not null)
+        {
+            try
+            {
+                var fromTranscript = await _transcript
+                    .GetNewestHumanContactUtcAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (fromTranscript is not null)
+                    return fromTranscript;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "Newest human contact from transcript failed");
+            }
+        }
+
+        // Soft fallback when the transcript is empty (tests / first boot).
+        // Restrict to chat/SMS human exchanges — observation notes and reflections
+        // are not "last talked" contact.
+        return VictoriaMindBlock.NewestContactUtc(
+            datedMemories
+                .Where(m => VictoriaMindBlockBuilder.IsHumanContactEpisode(m.Content))
+                .Select(m => (string?)m.OccurredAt));
     }
 
     private async Task<(string Preamble, string? Label)> LoadEmotionPreambleAndLabelSafeAsync(
@@ -611,6 +677,7 @@ public sealed class ChatContextBuilder : IChatContextBuilder
     public static (string Block, int DroppedCount) BuildMemoryBlock(
         IReadOnlyList<MemoryRecallLine> recentMemories,
         int budget,
-        DateTimeOffset? utcNow = null) =>
-        MemoryTape.BuildMemoryBlock(recentMemories, budget, utcNow);
+        DateTimeOffset? utcNow = null,
+        TimeZoneInfo? timeZone = null) =>
+        MemoryTape.BuildMemoryBlock(recentMemories, budget, utcNow, timeZone: timeZone);
 }

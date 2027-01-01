@@ -143,10 +143,11 @@ public class ChatContextBuilderTests
 
         Assert.Equal(0, dropped);
         Assert.Contains("[Memory]", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-17T15:00:00.000Z | today afternoon note", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-17T08:00:00.000Z | today morning note", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-12T12:00:00.000Z | last week walk", block, StringComparison.Ordinal);
-        Assert.Contains("2026-11-10T09:00:00.000Z | older semantic hit about tea", block, StringComparison.Ordinal);
+        Assert.Contains("| today afternoon note", block, StringComparison.Ordinal);
+        Assert.Contains("| today morning note", block, StringComparison.Ordinal);
+        Assert.Contains("| last week walk", block, StringComparison.Ordinal);
+        Assert.Contains("| older semantic hit about tea", block, StringComparison.Ordinal);
+        Assert.DoesNotContain("2026-11-17T15:00:00.000Z", block, StringComparison.Ordinal);
 
         var afternoon = block.IndexOf("today afternoon note", StringComparison.Ordinal);
         var morning = block.IndexOf("today morning note", StringComparison.Ordinal);
@@ -161,8 +162,9 @@ public class ChatContextBuilderTests
     public void BuildMemoryBlock_TightBudget_KeepsTodayDropsOlder()
     {
         var now = new DateTimeOffset(2026, 11, 17, 18, 0, 0, TimeSpan.Zero);
-        var todayLine = "2026-11-17T12:00:00.000Z | today keep me";
-        var olderLine = "2026-11-01T12:00:00.000Z | older drop me when tight";
+        var zone = NowClock.ResolveTimeZone("America/New_York");
+        var todayStamp = NowClock.FormatMemoryStamp("2026-11-17T12:00:00.000Z", now, zone);
+        var todayLine = todayStamp + " | today keep me";
         // Header "[Memory]\n" (9) + todayLine + "\n\n" (2) ≈ 9 + todayLine.Length + 2
         var budget = 9 + todayLine.Length + 2 + 5;
 
@@ -173,13 +175,13 @@ public class ChatContextBuilderTests
                 new MemoryRecallLine("today keep me", "2026-11-17T12:00:00.000Z"),
             },
             budget,
-            utcNow: now);
+            utcNow: now,
+            timeZone: zone);
 
         Assert.True(dropped >= 1);
         Assert.Contains("today keep me", block, StringComparison.Ordinal);
         Assert.DoesNotContain("older drop me when tight", block, StringComparison.Ordinal);
         Assert.Contains(todayLine, block, StringComparison.Ordinal);
-        _ = olderLine;
     }
 
     [Fact]
@@ -431,7 +433,7 @@ public class ChatContextBuilderTests
         var charter = new FlooredStubCharter(CompassAndConstitutionRows());
         var recent = DateTimeOffset.UtcNow.AddMinutes(-15).ToString("o");
         var builder = new ChatContextBuilder(
-            new StubMemoryStoreWithRecall("We talked fifteen minutes ago.", recent),
+            new StubMemoryStoreWithRecall("Kayleigh said: we talked fifteen minutes ago.", recent),
             new NullEmbeddingClient(),
             charter,
             new StubEmotionState(), // valence/arousal → neutral (flat): topic OK, heat/shadow out
@@ -465,7 +467,7 @@ public class ChatContextBuilderTests
         var charter = new FlooredStubCharter(CompassAndConstitutionRows());
         var stale = DateTimeOffset.UtcNow.AddHours(-30).ToString("o");
         var builder = new ChatContextBuilder(
-            new StubMemoryStoreWithRecall("Last talk was yesterday.", stale),
+            new StubMemoryStoreWithRecall("Kayleigh said: last talk was yesterday.", stale),
             new NullEmbeddingClient(),
             charter,
             new StubEmotionState(),
