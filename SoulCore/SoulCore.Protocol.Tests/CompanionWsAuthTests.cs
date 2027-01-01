@@ -150,6 +150,64 @@ public class CompanionWsAuthTests
     }
 
     [Fact]
+    public void Evaluate_QueryToken_IsIgnoredUnlessAllowed()
+    {
+        var request = MakeRequest();
+        request.QueryString = QueryString.Create(CompanionWsAuth.TokenQueryParameter, TestToken);
+        Assert.Equal(CompanionWsAuth.AuthOutcome.Missing, CompanionWsAuth.Evaluate(request, TestToken));
+        Assert.Equal("none", CompanionWsAuth.DescribeHeaderSource(request));
+    }
+
+    [Fact]
+    public void Evaluate_QueryToken_AuthorizesWsUpgrade()
+    {
+        var request = MakeRequest();
+        request.QueryString = QueryString.Create(CompanionWsAuth.TokenQueryParameter, TestToken);
+        Assert.Equal(
+            CompanionWsAuth.AuthOutcome.Authorized,
+            CompanionWsAuth.Evaluate(request, TestToken, allowQueryToken: true));
+        Assert.Equal(
+            "query:token",
+            CompanionWsAuth.DescribeHeaderSource(request, allowQueryToken: true));
+    }
+
+    [Fact]
+    public void Evaluate_AccessTokenQueryAlias_AuthorizesWsUpgrade()
+    {
+        var request = MakeRequest();
+        request.QueryString = QueryString.Create(CompanionWsAuth.AccessTokenQueryParameter, TestToken);
+        Assert.Equal(
+            CompanionWsAuth.AuthOutcome.Authorized,
+            CompanionWsAuth.Evaluate(request, TestToken, allowQueryToken: true));
+    }
+
+    [Fact]
+    public void Evaluate_WrongQueryToken_IsInvalid()
+    {
+        var request = MakeRequest();
+        request.QueryString = QueryString.Create(
+            CompanionWsAuth.TokenQueryParameter,
+            "definitely-not-the-companion-token!!");
+        Assert.Equal(
+            CompanionWsAuth.AuthOutcome.Invalid,
+            CompanionWsAuth.Evaluate(request, TestToken, allowQueryToken: true));
+    }
+
+    [Fact]
+    public void Evaluate_HeaderWinsOverQueryToken()
+    {
+        var request = MakeRequest();
+        request.Headers.Authorization = $"Bearer {TestToken}";
+        request.QueryString = QueryString.Create(CompanionWsAuth.TokenQueryParameter, "stale-query-token");
+        Assert.Equal(
+            CompanionWsAuth.AuthOutcome.Authorized,
+            CompanionWsAuth.Evaluate(request, TestToken, allowQueryToken: true));
+        Assert.Equal(
+            CompanionWsAuth.AuthorizationHeader,
+            CompanionWsAuth.DescribeHeaderSource(request, allowQueryToken: true));
+    }
+
+    [Fact]
     public void FormatLogSafe_NeverContainsToken()
     {
         var safe = CompanionWsAuth.FormatLogSafe(CompanionWsAuth.AuthOutcome.Invalid, CompanionWsAuth.AuthorizationHeader);

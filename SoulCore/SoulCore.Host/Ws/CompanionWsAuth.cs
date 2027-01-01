@@ -18,6 +18,17 @@ public static class CompanionWsAuth
     public const string ApiKeyHeader = "X-Api-Key";
     public const string BearerPrefix = "Bearer ";
 
+    /// <summary>
+    /// Query parameter accepted on <c>/ws</c> upgrades only (GLS-1). The browser
+    /// WebSocket API cannot set request headers, so the Even Hub glasses app in the
+    /// phone WebView has no way to present <c>Authorization</c> on the upgrade.
+    /// HTTP endpoints stay header-only: a query token lands in proxy access logs.
+    /// </summary>
+    public const string TokenQueryParameter = "token";
+
+    /// <summary>OAuth-style alias for <see cref="TokenQueryParameter"/>.</summary>
+    public const string AccessTokenQueryParameter = "access_token";
+
     /// <summary>Recommended minimum length (≥ 32 random chars). Guidance only — not enforced at runtime.</summary>
     public const int RecommendedMinLength = 32;
 
@@ -65,12 +76,19 @@ public static class CompanionWsAuth
     /// Evaluate upgrade headers against <paramref name="configuredToken"/>.
     /// Never throws; never returns the raw presented token.
     /// </summary>
-    public static AuthOutcome Evaluate(HttpRequest request, string? configuredToken)
+    /// <param name="allowQueryToken">
+    /// Pass <see langword="true"/> only for the <c>/ws</c> upgrade, where a browser
+    /// client cannot set headers. See <see cref="TokenQueryParameter"/>.
+    /// </param>
+    public static AuthOutcome Evaluate(
+        HttpRequest request,
+        string? configuredToken,
+        bool allowQueryToken = false)
     {
         if (!IsTokenConfigured(configuredToken))
             return AuthOutcome.NotRequired;
 
-        var presented = ExtractPresentedToken(request, out var sourceHeader);
+        var presented = ExtractPresentedToken(request, allowQueryToken, out _);
         if (string.IsNullOrEmpty(presented))
             return AuthOutcome.Missing;
 
@@ -80,12 +98,12 @@ public static class CompanionWsAuth
     }
 
     /// <summary>
-    /// Which header supplied a candidate (for safe logs only — never the value).
-    /// Empty when neither header had a usable token.
+    /// Which header or query parameter supplied a candidate (for safe logs only —
+    /// never the value). Empty when no source had a usable token.
     /// </summary>
-    public static string DescribeHeaderSource(HttpRequest request)
+    public static string DescribeHeaderSource(HttpRequest request, bool allowQueryToken = false)
     {
-        ExtractPresentedToken(request, out var source);
+        ExtractPresentedToken(request, allowQueryToken, out var source);
         return string.IsNullOrEmpty(source) ? "none" : source;
     }
 
@@ -114,7 +132,10 @@ public static class CompanionWsAuth
         return rawValue;
     }
 
-    internal static string? ExtractPresentedToken(HttpRequest request, out string sourceHeader)
+    internal static string? ExtractPresentedToken(
+        HttpRequest request,
+        bool allowQueryToken,
+        out string sourceHeader)
     {
         sourceHeader = string.Empty;
 
@@ -141,6 +162,21 @@ public static class CompanionWsAuth
             {
                 sourceHeader = ApiKeyHeader;
                 return apiKey;
+            }
+        }
+
+        // Last resort, /ws only: a WebView client has no way to set headers.
+        if (allowQueryToken)
+        {
+            foreach (var name in new[] { TokenQueryParameter, AccessTokenQueryParameter })
+            {
+                if (!request.Query.TryGetValue(name, out var queryValues))
+                    continue;
+                var queryToken = queryValues.ToString().Trim();
+                if (queryToken.Length == 0)
+                    continue;
+                sourceHeader = "query:" + name;
+                return queryToken;
             }
         }
 

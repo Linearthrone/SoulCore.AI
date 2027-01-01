@@ -36,6 +36,10 @@ internal static class WebApplicationExtensions
             KeepAliveInterval = TimeSpan.FromSeconds(30)
         });
 
+        // GLS-1: endpoint-scoped CORS — only companion routes opt in via RequireCompanionCors.
+        // UseCors() with no default policy so journals / voice WAV / operator routes stay same-origin.
+        app.UseCors();
+
         var wsPath = string.IsNullOrWhiteSpace(chatWsOptions.Path) ? "/ws" : chatWsOptions.Path;
         if (!wsPath.StartsWith('/'))
             wsPath = "/" + wsPath;
@@ -51,14 +55,16 @@ internal static class WebApplicationExtensions
 
             // BED-155 / SEC-152: fail-closed companion token when SOULCORE_COMPANION_API_TOKEN is set.
             // Accept Authorization: Bearer <token> or X-Api-Key: <token>. Never log secret values.
+            // GLS-1: also accept ?token= here, because the Even Hub glasses app runs in a phone
+            // WebView and the browser WebSocket API cannot attach headers to an upgrade.
             var companionToken = CompanionWsAuth.ResolveConfiguredToken(context.RequestServices.GetService<IConfiguration>());
-            var authOutcome = CompanionWsAuth.Evaluate(context.Request, companionToken);
+            var authOutcome = CompanionWsAuth.Evaluate(context.Request, companionToken, allowQueryToken: true);
             if (authOutcome is CompanionWsAuth.AuthOutcome.Missing or CompanionWsAuth.AuthOutcome.Invalid)
             {
                 var wsAuthLogger = context.RequestServices
                     .GetRequiredService<ILoggerFactory>()
                     .CreateLogger("SoulCore.Host.Ws.CompanionAuth");
-                var headerSource = CompanionWsAuth.DescribeHeaderSource(context.Request);
+                var headerSource = CompanionWsAuth.DescribeHeaderSource(context.Request, allowQueryToken: true);
                 wsAuthLogger.LogWarning(
                     "WS upgrade rejected: companion auth failed ({Safe})",
                     CompanionWsAuth.FormatLogSafe(authOutcome, headerSource));
@@ -70,7 +76,7 @@ internal static class WebApplicationExtensions
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             var handler = context.RequestServices.GetRequiredService<ChatWebSocketHandler>();
             await handler.RunAsync(socket, context.RequestAborted);
-        });
+        }).RequireCompanionCors();
 
         app.MapCompanionApi();
         app.MapVoiceApi();
@@ -247,7 +253,7 @@ internal static class WebApplicationExtensions
                 // PROP-1.4: SMS gateway status — bool/length only (no MDNs/tokens).
                 sms = SmsHealthSnapshot.Build(smsOpts.Value)
             });
-        });
+        }).RequireCompanionCors();
 
         // Operator ledger (Presence). Victoria also has task_* tools including task_delete.
         app.MapGet("/tasks", async (IVictoriaTaskStore tasks, CancellationToken cancellationToken) =>

@@ -124,6 +124,10 @@ var safetyOptions = builder.Configuration
     .GetSection(SafetyOptions.SectionName)
     .Get<SafetyOptions>() ?? new SafetyOptions();
 
+var companionOptions = builder.Configuration
+    .GetSection(CompanionOptions.SectionName)
+    .Get<CompanionOptions>() ?? new CompanionOptions();
+
 // SEC-004: V1 bind = 127.0.0.1 only. Refuse non-loopback without explicit future SEC gate.
 if (!IsLoopback(bindOptions.BindAddress))
 {
@@ -139,7 +143,8 @@ builder.Services
     .AddInference(inferenceOptions)
     .AddTools()
     .AddCompanion(unrealOptions)
-    .AddVoice(voiceOptions);
+    .AddVoice(voiceOptions)
+    .AddCompanionWebCors(companionOptions);
 
 var app = builder.Build();
 
@@ -150,6 +155,14 @@ if (!wsPath.StartsWith('/'))
     wsPath = "/" + wsPath;
 
 var logger = app.Logger;
+if (CompanionWebCors.ConfiguredWildcard(companionOptions.AllowedWebOrigins))
+{
+    logger.LogWarning(
+        "Companion:AllowedWebOrigins contains '*', which is rejected. " +
+        "Set the exact Even Hub WebView origin instead. Companion CORS applies only to {Paths}.",
+        string.Join(", ", CompanionWebCors.CorsPaths));
+}
+
 logger.LogInformation(
     "SoulCore.Host listening on http://{Address}:{Port} (health: /health, ws: {WsPath}); memory={MemoryPath}; inference={Inference}; soulLoop={SoulLoop}; unreal={Unreal}",
     bindOptions.BindAddress,

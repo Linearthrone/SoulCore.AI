@@ -172,6 +172,8 @@ tailscale ip -4
 
 Android companion settings should store the **WS base** (or full `…/ws` URL) plus whatever auth token FED/SEC specifies — never LAN `192.168…` for Phase 0.
 
+The G2 glasses app (`House/House.CompanionGlasses`) stores the **HTTPS base** instead — e.g. `https://kaia-reimagined.tailbf9ec2.ts.net:8443` — and derives `wss://…/ws` and `…/api/stt` from it. Because it is a web page in the phone's WebView it also needs its **exact** origin listed in `Companion:AllowedWebOrigins` on the Host (wildcard `*` is rejected; CORS applies only to `/ws`, `/api/stt`, `/health`, `/api/voice/health`), and it presents the companion token as `?token=` on the `/ws` upgrade (HTTP `/api/stt` stays `Authorization: Bearer`).
+
 ---
 
 ## 6. Verify
