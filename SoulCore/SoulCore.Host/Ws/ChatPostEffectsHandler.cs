@@ -53,8 +53,11 @@ public sealed class ChatPostEffectsHandler
             return;
         }
 
-        // Best-effort CT — client abort after chat.done must not skip speak/emotion.
-        var sideEffectCt = CancellationToken.None;
+        // Desk audible speak after chat.done must not skip on a dying request CT.
+        // Call non-speech effects (audibleSpeak=false) honor turn cancel / barge-in / Interrupt.
+        var sideEffectCt = audibleSpeak ? CancellationToken.None : cancellationToken;
+        if (!audibleSpeak)
+            sideEffectCt.ThrowIfCancellationRequested();
 
         await ApplySpeakAndEmotionAsync(reply, sideEffectCt, audibleSpeak).ConfigureAwait(false);
         await ApplyLocoIntentAsync(originalUserText, dispatchedToolNames, sideEffectCt).ConfigureAwait(false);

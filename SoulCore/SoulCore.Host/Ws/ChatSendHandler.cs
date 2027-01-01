@@ -405,21 +405,46 @@ public sealed class ChatSendHandler
             inCall,
             connectionSessionId,
             llmDoneAt,
-            cancellationToken);
+            workCt);
 
         // Transcript ordering stays on the critical path so hydrate/backfill stays correct.
         await WriteTranscriptAfterChatAsync(
                 historySessionId, chatText, reply, frame.Id, mediaId, cancellationToken)
             .ConfigureAwait(false);
 
+        // Call non-speech effects stay on the serialized turn (workCt) so barge-in / stop /
+        // Interrupt cannot leave an older loco/emotion running after WorkTurnGate releases.
+        // Desk already applied full post-effects (including speak) inside SpeakReplyEarlyAsync.
+        if (inCall)
+        {
+            try
+            {
+                workCt.ThrowIfCancellationRequested();
+                await _postEffects.ApplyAsync(
+                        chatText,
+                        reply,
+                        dispatchedToolNames,
+                        workCt,
+                        audibleSpeak: false)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (workCt.IsCancellationRequested)
+            {
+                _logger.LogInformation(
+                    "Call post-effects skipped — turn interrupted or superseded (frame={FrameId})",
+                    frame.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Call post-effects (emotion/loco) failed");
+            }
+        }
+
         if (!usedStub)
         {
             var bookkeepingUser = modelUserText;
             var bookkeepingReply = reply;
             var bookkeepingTools = toolTrace;
-            var bookkeepingChat = chatText;
-            var bookkeepingDispatched = dispatchedToolNames;
-            var bookkeepingInCall = inCall;
             _ = Task.Run(async () =>
             {
                 try
@@ -443,19 +468,6 @@ public sealed class ChatSendHandler
                             _logger.LogWarning(ex, "Private journal pass failed (background)");
                         }
                     }
-
-                    // Call path already spoke via StreamReplyAsync — still apply emotion/loco here.
-                    // Desk path already ran full post-effects (including speak) on the early path.
-                    if (bookkeepingInCall)
-                    {
-                        await _postEffects.ApplyAsync(
-                                bookkeepingChat,
-                                bookkeepingReply,
-                                bookkeepingDispatched,
-                                CancellationToken.None,
-                                audibleSpeak: false)
-                            .ConfigureAwait(false);
-                    }
                 }
                 catch (Exception ex)
                 {
@@ -467,6 +479,10 @@ public sealed class ChatSendHandler
         try
         {
             await speakTask.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (workCt.IsCancellationRequested)
+        {
+            _logger.LogInformation("Early speak path cancelled (barge-in or turn interrupt)");
         }
         catch (Exception ex)
         {
@@ -605,8 +621,9 @@ public sealed class ChatSendHandler
     /// </remarks>
     /// <summary>
     /// Starts desk or Call TTS as soon as the reply text exists. Desk speak goes through
-    /// <see cref="ChatPostEffectsHandler"/> with audible speak only; Call uses the stream path.
-    /// Non-speak post-effects run later on the bookkeeping continuation.
+    /// <see cref="ChatPostEffectsHandler"/> with audible speak (and emotion/loco) on this path;
+    /// Call uses the stream path, with non-speak post-effects awaited on the turn under
+    /// <c>workCt</c> so interrupt/barge-in can skip them before <see cref="WorkTurnGate"/> releases.
     /// </summary>
     private async Task SpeakReplyEarlyAsync(
         WebSocket socket,
