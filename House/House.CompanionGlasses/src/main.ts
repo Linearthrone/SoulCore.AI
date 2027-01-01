@@ -14,7 +14,7 @@ import {
   parseSettings,
   type SoulCoreSettings,
 } from './soulcore/settings.ts'
-import { loadSettings, saveSettings } from './soulcore/storage.ts'
+import { loadSettings, saveSettings, saveSettingsLocal } from './soulcore/storage.ts'
 import { probeHost, transcribe } from './soulcore/stt.ts'
 import { mountPanel, type Panel, type Tone } from './ui/panel.ts'
 
@@ -32,6 +32,9 @@ const STREAM_THROTTLE_MS = 350
 /** The bridge only exists in the Even App WebView and the simulator. */
 const BRIDGE_TIMEOUT_MS = 3000
 
+/** Give up waiting for chat.done so PTT is not stuck forever. */
+const REPLY_TIMEOUT_MS = 45_000
+
 const WELCOME =
   'Victoria Lens\n\n' +
   'Tap the temple to talk, tap again to send.\n' +
@@ -44,9 +47,16 @@ let errorText = ''
 let streamTimer: ReturnType<typeof setTimeout> | null = null
 let pendingStream: string | null = null
 let listeningTicker: ReturnType<typeof setInterval> | null = null
+let replyTimer: ReturnType<typeof setTimeout> | null = null
 let suppressTapUntil = 0
 let unsubscribeEvents: (() => void) | null = null
 let cleanedUp = false
+
+/** Serializes mic open/close so release-during-open and double-stop are safe. */
+let micTransition: Promise<void> = Promise.resolve()
+let micOpening = false
+let stopWhileOpening = false
+let micClosing = false
 
 const recorder = new PttRecorder()
 let display: GlassesDisplay | null = null
@@ -54,12 +64,17 @@ let bridge: EvenAppBridge | null = null
 
 const panel: Panel = mountPanel(settings, {
   onSave: async next => {
+    if (isTurnBusy()) {
+      await cancelActiveTurn('Settings changed — previous turn cancelled.')
+    }
+
     settings = {
       serverUrl: normalizeServerUrl(next.serverUrl),
       token: next.token.trim(),
       sessionId: next.sessionId.trim(),
     }
     if (bridge) await saveSettings(bridge, settings)
+    else saveSettingsLocal(settings)
     panel.log(`Saved ${settings.serverUrl || '(no server URL)'}`)
     chat.updateSettings(settings)
     setState(isConfigured(settings) ? 'ready' : 'offline')
@@ -88,6 +103,10 @@ const panel: Panel = mountPanel(settings, {
   },
 
   onSendText: async text => {
+    if (isTurnBusy()) {
+      panel.log('Busy — finish the current turn (or wait for reconnect) before sending.')
+      return
+    }
     panel.setTranscript(text)
     sendToVictoria(text)
   },
@@ -97,8 +116,23 @@ const chat = new VictoriaChatClient(settings, {
   onConnectionState: (connection, detail) => {
     panel.setConnection(connectionTone(connection), connection)
     panel.log(detail)
-    if (connection === 'connected' && (state === 'offline' || state === 'error')) setState('ready')
-    else if (connection !== 'connected' && state === 'ready') setState('offline')
+
+    if (connection === 'connected') {
+      if (state === 'offline' || state === 'error') setState('ready')
+      return
+    }
+
+    // Drop / reconnect mid-turn: clear waiting state so temple PTT works again.
+    if (state === 'thinking' || state === 'transcribing') {
+      failInterruptedTurn(
+        connection === 'connecting'
+          ? 'Reconnecting to SoulCore…'
+          : detail || 'Connection lost while waiting for Victoria.',
+      )
+      return
+    }
+
+    if (state === 'ready') setState('offline')
   },
 
   onDelta: text => {
@@ -116,8 +150,17 @@ const chat = new VictoriaChatClient(settings, {
   // Also covers a proactive push: the Host sends `chat.done` with no turn of ours.
   onDone: text => {
     clearStream()
+    clearReplyTimer()
     panel.setReply(text)
     display?.setBody(text)
+
+    // Do not abandon an in-progress PTT/transcription for an unsolicited push.
+    if (state === 'listening' || state === 'transcribing') {
+      panel.log('Victoria reached out while you were recording — reply shown; keep talking.')
+      renderStatus()
+      return
+    }
+
     setState('reading')
   },
 
@@ -227,76 +270,168 @@ function handleGlassesEvent(event: {
 }
 
 async function toggleListening(): Promise<void> {
-  if (state === 'listening') await stopListeningAndSend()
+  if (state === 'listening' || micOpening) await stopListeningAndSend()
   else await startListening()
 }
 
 async function startListening(): Promise<void> {
-  if (state === 'listening' || state === 'transcribing' || state === 'thinking') return
+  if (micOpening || micClosing || state === 'listening' || state === 'transcribing' || state === 'thinking') {
+    return
+  }
   if (!isConfigured(settings)) {
     fail('No SoulCore server URL — set one on the phone.')
     return
   }
 
-  recorder.reset()
-  const opened = await bridge?.audioControl(true, AudioInputSource.Glasses)
-  if (opened === false) {
-    fail('The glasses mic did not open.')
-    return
-  }
+  stopWhileOpening = false
+  micOpening = true
+  micTransition = micTransition
+    .catch(() => undefined)
+    .then(async () => {
+      recorder.reset()
+      const opened = await bridge?.audioControl(true, AudioInputSource.Glasses)
+      if (opened === false) {
+        fail('The glasses mic did not open.')
+        return
+      }
 
-  setState('listening')
-  listeningTicker = setInterval(renderStatus, 500)
+      if (stopWhileOpening) {
+        stopWhileOpening = false
+        await bridge?.audioControl(false)
+        recorder.reset()
+        return
+      }
+
+      setState('listening')
+      listeningTicker = setInterval(renderStatus, 500)
+    })
+    .finally(() => {
+      micOpening = false
+    })
+
+  await micTransition
+  // Re-read via helper: `state` was narrowed before the await, but setState may have changed it.
+  if (stopWhileOpening && inState('listening')) {
+    stopWhileOpening = false
+    await stopListeningAndSend()
+  }
+}
+
+function inState(expected: AppState): boolean {
+  return state === expected
 }
 
 async function stopListeningAndSend(): Promise<void> {
-  if (state !== 'listening') return
-  stopTicker()
-  await bridge?.audioControl(false)
-
-  if (recorder.bytes < MIN_SPEECH_BYTES) {
-    recorder.reset()
-    fail('I did not hear anything.')
+  if (micOpening) {
+    stopWhileOpening = true
     return
   }
+  if (micClosing || state !== 'listening') return
 
-  setState('transcribing')
-  const wav = recorder.takeWav()
-  try {
-    const text = await transcribe(settings, wav)
-    if (!text) {
-      fail('No speech recognised.')
-      return
-    }
-    panel.setTranscript(text)
-    panel.log(`Heard: ${text}`)
-    sendToVictoria(text)
-  } catch (err) {
-    fail(`Speech-to-text failed: ${describe(err)}`)
-  }
+  micClosing = true
+  micTransition = micTransition
+    .catch(() => undefined)
+    .then(async () => {
+      stopTicker()
+      await bridge?.audioControl(false)
+
+      if (recorder.bytes < MIN_SPEECH_BYTES) {
+        recorder.reset()
+        fail('I did not hear anything.')
+        return
+      }
+
+      setState('transcribing')
+      const wav = recorder.takeWav()
+      try {
+        const text = await transcribe(settings, wav)
+        if (!text) {
+          fail('No speech recognised.')
+          return
+        }
+        panel.setTranscript(text)
+        panel.log(`Heard: ${text}`)
+        sendToVictoria(text)
+      } catch (err) {
+        fail(`Speech-to-text failed: ${describe(err)}`)
+      }
+    })
+    .finally(() => {
+      micClosing = false
+    })
+
+  await micTransition
 }
 
 function sendToVictoria(text: string): void {
   clearStream()
+  clearReplyTimer()
   activity = ''
   try {
     chat.send(text)
     setState('thinking')
+    replyTimer = setTimeout(() => {
+      replyTimer = null
+      if (state === 'thinking') {
+        fail('Victoria did not reply in time. Tap to talk again.')
+      }
+    }, REPLY_TIMEOUT_MS)
   } catch (err) {
     fail(describe(err))
   }
+}
+
+function isTurnBusy(): boolean {
+  return (
+    micOpening ||
+    micClosing ||
+    state === 'listening' ||
+    state === 'transcribing' ||
+    state === 'thinking'
+  )
+}
+
+async function cancelActiveTurn(reason: string): Promise<void> {
+  stopWhileOpening = true
+  clearReplyTimer()
+  clearStream()
+  stopTicker()
+  try {
+    await bridge?.audioControl(false)
+  } catch {
+    // best-effort mic close while applying settings
+  }
+  recorder.reset()
+  micOpening = false
+  micClosing = false
+  stopWhileOpening = false
+  fail(reason)
+}
+
+function failInterruptedTurn(message: string): void {
+  clearReplyTimer()
+  clearStream()
+  stopTicker()
+  errorText = message
+  state = 'error'
+  panel.setGlassesState('busy', message)
+  panel.log(`Interrupted: ${message}`)
+  renderStatus()
+  display?.setStatus(statusLine())
 }
 
 function setState(next: AppState): void {
   state = next
   if (next !== 'error') errorText = ''
   if (next !== 'thinking') activity = ''
+  if (next !== 'thinking') clearReplyTimer()
   panel.setGlassesState(stateTone(next), stateLabel(next))
   renderStatus()
 }
 
 function fail(message: string): void {
   clearStream()
+  clearReplyTimer()
   stopTicker()
   errorText = message
   state = 'error'
@@ -401,6 +536,12 @@ function clearStream(): void {
   pendingStream = null
 }
 
+function clearReplyTimer(): void {
+  if (replyTimer === null) return
+  clearTimeout(replyTimer)
+  replyTimer = null
+}
+
 function stopTicker(): void {
   if (listeningTicker === null) return
   clearInterval(listeningTicker)
@@ -412,6 +553,7 @@ function cleanup(): void {
   cleanedUp = true
   stopTicker()
   clearStream()
+  clearReplyTimer()
   void bridge?.audioControl(false)
   unsubscribeEvents?.()
   chat.disconnect()

@@ -37,6 +37,9 @@ export class VictoriaChatClient {
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private attempt = 0
   private closedByUs = false
+  /** Bumped on every connect/disconnect so stale socket events are ignored. */
+  private generation = 0
+  private connectInFlight = false
 
   state: ConnectionState = 'idle'
   lastDetail = ''
@@ -58,66 +61,83 @@ export class VictoriaChatClient {
   }
 
   connect(): void {
-    this.closedByUs = false
-    this.clearReconnect()
-
-    let endpoint: string
+    if (this.connectInFlight) return
+    this.connectInFlight = true
     try {
-      endpoint = wsUrl(this.settings)
-    } catch (err) {
-      this.setState('failed', (err as Error).message)
-      return
-    }
+      this.closedByUs = false
+      this.clearReconnect()
+      this.disposeSocket(/* intentional */ true)
 
-    this.setState('connecting', `Connecting ${redactUrl(endpoint)}`)
-
-    let socket: WebSocket
-    try {
-      socket = new WebSocket(endpoint)
-    } catch (err) {
-      this.setState('failed', `WebSocket refused: ${(err as Error).message}`)
-      this.scheduleReconnect()
-      return
-    }
-    this.socket = socket
-
-    socket.onopen = () => {
-      this.attempt = 0
-      this.setState('connected', `Connected to ${redactUrl(endpoint)}`)
-    }
-
-    socket.onmessage = event => {
-      if (typeof event.data !== 'string') return
-      const frame = parseFrame(event.data)
-      if (frame) this.dispatch(frame)
-    }
-
-    socket.onerror = () => {
-      // The browser hides the reason; onclose carries the usable detail.
-      this.lastDetail = `WebSocket error on ${redactUrl(endpoint)}`
-    }
-
-    socket.onclose = event => {
-      if (this.socket === socket) this.socket = null
-      if (this.closedByUs) {
-        this.setState('disconnected', 'Disconnected')
+      let endpoint: string
+      try {
+        endpoint = wsUrl(this.settings)
+      } catch (err) {
+        this.setState('failed', (err as Error).message)
         return
       }
-      const reason =
-        event.code === 1006
-          ? 'Host unreachable, or it rejected the companion token (HTTP 401).'
-          : `Host closed the socket (${event.code}).`
-      this.setState('disconnected', reason)
-      this.scheduleReconnect()
+
+      this.setState('connecting', `Connecting ${redactUrl(endpoint)}`)
+
+      const generation = ++this.generation
+      let socket: WebSocket
+      try {
+        socket = new WebSocket(endpoint)
+      } catch (err) {
+        this.setState('failed', `WebSocket refused: ${(err as Error).message}`)
+        this.scheduleReconnect()
+        return
+      }
+      this.socket = socket
+
+      socket.onopen = () => {
+        if (generation !== this.generation || this.socket !== socket) return
+        this.attempt = 0
+        this.setState('connected', `Connected to ${redactUrl(endpoint)}`)
+      }
+
+      socket.onmessage = event => {
+        if (generation !== this.generation || this.socket !== socket) return
+        if (typeof event.data !== 'string') return
+        const frame = parseFrame(event.data)
+        if (frame) this.dispatch(frame)
+      }
+
+      socket.onerror = () => {
+        if (generation !== this.generation || this.socket !== socket) return
+        // The browser hides the reason; onclose carries the usable detail.
+        this.lastDetail = `WebSocket error on ${redactUrl(endpoint)}`
+      }
+
+      socket.onclose = event => {
+        if (generation !== this.generation || this.socket !== socket) {
+          // Replaced or disposed — do not flip the live connection's state.
+          return
+        }
+        this.socket = null
+        if (this.closedByUs) {
+          this.setState('disconnected', 'Disconnected')
+          return
+        }
+        const reason =
+          event.code === 1006
+            ? 'Host unreachable, or it rejected the companion token (HTTP 401).'
+            : `Host closed the socket (${event.code}).`
+        this.setState('disconnected', reason)
+        this.scheduleReconnect()
+      }
+    } finally {
+      this.connectInFlight = false
     }
   }
 
   disconnect(): void {
     this.closedByUs = true
     this.clearReconnect()
-    const socket = this.socket
-    this.socket = null
-    socket?.close(1000, 'client close')
+    this.generation += 1
+    this.disposeSocket(/* intentional */ true)
+    if (this.state !== 'disconnected' && this.state !== 'idle') {
+      this.setState('disconnected', 'Disconnected')
+    }
   }
 
   /** @returns the frame id, so the caller can tie replies back to its own turn. */
@@ -129,6 +149,26 @@ export class VictoriaChatClient {
     const frame = chatSendFrame(text, this.settings.sessionId)
     socket.send(JSON.stringify(frame))
     return frame.id
+  }
+
+  private disposeSocket(intentional: boolean): void {
+    const socket = this.socket
+    this.socket = null
+    if (!socket) return
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    try {
+      if (
+        socket.readyState === WebSocket.CONNECTING ||
+        socket.readyState === WebSocket.OPEN
+      ) {
+        socket.close(1000, intentional ? 'client close' : 'replaced')
+      }
+    } catch {
+      // close on a already-closing socket is fine to ignore
+    }
   }
 
   private dispatch(frame: SoulCoreFrame): void {

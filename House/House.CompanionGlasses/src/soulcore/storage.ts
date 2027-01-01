@@ -26,18 +26,23 @@ export async function loadSettings(bridge: EvenAppBridge): Promise<SoulCoreSetti
   }
 }
 
-export async function saveSettings(
-  bridge: EvenAppBridge,
-  settings: SoulCoreSettings,
-): Promise<void> {
+/** Phone-side-only / simulator fallback when the Even App bridge is absent. */
+export function saveSettingsLocal(settings: SoulCoreSettings): void {
   const payload = serializeSettings(settings)
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, payload)
   } catch {
-    // Private-mode WebViews can refuse localStorage; the bridge write still counts.
+    // Private-mode browsers can refuse localStorage.
   }
+}
+
+export async function saveSettings(
+  bridge: EvenAppBridge,
+  settings: SoulCoreSettings,
+): Promise<void> {
+  saveSettingsLocal(settings)
   try {
-    await bridge.setLocalStorage(SETTINGS_STORAGE_KEY, payload)
+    await bridge.setLocalStorage(SETTINGS_STORAGE_KEY, serializeSettings(settings))
   } catch (err) {
     console.warn('Even App storage write failed; settings kept in localStorage only.', err)
   }

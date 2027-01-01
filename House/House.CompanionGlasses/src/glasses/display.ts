@@ -26,6 +26,7 @@ const RENDER_DEBOUNCE_MS = 120
  * reader would otherwise queue overlapping upgrades that race on the glasses.
  */
 export class GlassesDisplay {
+  private readonly bridge: EvenAppBridge
   private pages: string[] = ['']
   private pageIndex = 0
   private statusText = ''
@@ -34,7 +35,9 @@ export class GlassesDisplay {
   private renderTimer: ReturnType<typeof setTimeout> | null = null
   private writing: Promise<unknown> = Promise.resolve()
 
-  constructor(private readonly bridge: EvenAppBridge) {}
+  constructor(bridge: EvenAppBridge) {
+    this.bridge = bridge
+  }
 
   /** @returns the host's `StartUpPageCreateResult` (0 = success). */
   async createPage(body: string, status: string): Promise<number> {
@@ -128,8 +131,8 @@ export class GlassesDisplay {
     const status = this.statusText
     this.writing = this.writing
       .then(async () => {
+        // Only cache after a successful upgrade so a rejected BLE write can retry.
         if (body !== this.lastBodyWritten) {
-          this.lastBodyWritten = body
           await this.bridge.textContainerUpgrade(
             new TextContainerUpgrade({
               containerID: BODY.id,
@@ -137,9 +140,9 @@ export class GlassesDisplay {
               content: body,
             }),
           )
+          this.lastBodyWritten = body
         }
         if (status !== this.lastStatusWritten) {
-          this.lastStatusWritten = status
           await this.bridge.textContainerUpgrade(
             new TextContainerUpgrade({
               containerID: STATUS.id,
@@ -147,6 +150,7 @@ export class GlassesDisplay {
               content: status,
             }),
           )
+          this.lastStatusWritten = status
         }
       })
       .catch(err => {
